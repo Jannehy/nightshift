@@ -462,11 +462,62 @@ def remember(picks: list[dict]) -> None:
     _write_json(HISTORY_FILE, hist)
 
 
-def spotify_urls(picks: list[dict], say=lambda m: None) -> list[str]:
-    """Spotify links for the picks; what Spotify does not have is left out."""
+def _song_dict(hit: dict, deezer_id) -> dict:
+    """A spotDL save-file entry built from a Spotify search hit.
+
+    Handing spotDL bare track links made it ask Spotify three more times per
+    song (track, album, artist) - about 25 seconds each on the free client,
+    ten minutes for a package of forty. The search hit already carries name,
+    artists, album and cover; what it lacks (release date, track count,
+    ISRC) comes from Deezer, which answers in a fraction of a second. Playlist
+    downloads were always fast for the same reason: one page of a playlist
+    brings full metadata for a hundred songs.
+    """
+    alb = hit.get("album") or {}
+    dz = _dz(f"/track/{deezer_id}") if deezer_id else {}
+    dz_alb = _dz(f"/album/{dz['album']['id']}") if dz.get("album", {}).get("id") else {}
+    date = (dz.get("release_date") or dz_alb.get("release_date")
+            or alb.get("release_date") or "")
+    if date.startswith("0000"):
+        date = ""
+    cover = ((alb.get("images") or [{}])[0].get("url") or "").replace(
+        "ab67616d00001e02", "ab67616d0000b273")  # 300 px -> 640 px
+    album_artists = alb.get("artists") or hit["artists"]
+    isrc = (hit.get("external_ids") or {}).get("isrc") or dz.get("isrc") or None
+    return dict(
+        name=hit["name"],
+        artists=[a["name"] for a in hit["artists"]],
+        artist=hit["artists"][0]["name"],
+        artist_id=hit["artists"][0].get("id"),
+        album_id=alb.get("id"),
+        album_name=alb.get("name") or dz.get("album", {}).get("title") or hit["name"],
+        album_artist=album_artists[0]["name"],
+        album_type=alb.get("album_type"),
+        copyright_text=None,
+        genres=[],
+        # The search hit says 1 for every track and disc - Deezer knows better.
+        disc_number=dz.get("disk_number") or hit.get("disc_number") or 1,
+        disc_count=1,
+        duration=int((hit.get("duration_ms") or 0) / 1000) or int(dz.get("duration") or 0),
+        year=int(date[:4]) if date[:4].isdigit() else 0,
+        date=date,
+        track_number=dz.get("track_position") or hit.get("track_number") or 1,
+        tracks_count=alb.get("total_tracks") or dz_alb.get("nb_tracks") or 1,
+        isrc=isrc,
+        song_id=hit["id"],
+        explicit=bool(hit.get("explicit")),
+        publisher=dz_alb.get("label") or "",
+        url=hit["external_urls"]["spotify"],
+        cover_url=cover or None,
+        popularity=hit.get("popularity"),
+    )
+
+
+def spotify_songs(picks: list[dict], say=lambda m: None) -> list[dict]:
+    """spotDL entries for the picks; what Spotify does not have is left out."""
     from .spotify import _spotify_client
     sp = _spotify_client()
-    urls = []
+    songs = []
     for i, c in enumerate(picks):
         q = f'track:"{c["title"]}" artist:"{first_artist(c["artist"])}"'
         try:
@@ -479,10 +530,13 @@ def spotify_urls(picks: list[dict], say=lambda m: None) -> list[str]:
         hit = hit or next((t for t in items if _simplify(t["artists"][0]["name"])
                            == _simplify(first_artist(c["artist"]))), None)
         if hit:
-            urls.append(hit["external_urls"]["spotify"])
+            try:
+                songs.append(_song_dict(hit, c.get("deezer")))
+            except Exception:
+                pass
         if i % 50 == 49:
-            say(f"Spotify: {i + 1}/{len(picks)} gesucht, {len(urls)} gefunden")
-    return urls
+            say(f"Spotify: {i + 1}/{len(picks)} gesucht, {len(songs)} gefunden")
+    return songs
 
 
 def run_download(job_id: str, picks: list[dict], requested_by: str):
@@ -508,13 +562,21 @@ def run_download(job_id: str, picks: list[dict], requested_by: str):
 def run_chunk(job_id: str, chunk: list[dict], requested_by: str):
     from .jobs import emit, jobs
     from .spotify import run_spotify_download
-    urls = spotify_urls(chunk)
-    if not urls:
+    songs = spotify_songs(chunk)
+    if not songs:
         q = jobs.get(job_id)
         if q:
             emit(q, "error", message="Keiner der Songs wurde bei Spotify gefunden")
         return
-    run_spotify_download(job_id, " ".join(urls), None, False, requested_by, True)
+    # A save file instead of track links: spotDL takes the metadata as it is
+    # and goes straight to downloading (see _song_dict).
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    save = STATE_DIR / f"paket-{job_id}.spotdl"
+    save.write_text(json.dumps(songs, ensure_ascii=False))
+    try:
+        run_spotify_download(job_id, str(save), None, False, requested_by, True)
+    finally:
+        save.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- playlists
