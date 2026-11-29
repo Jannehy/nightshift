@@ -136,7 +136,11 @@ def _spotdl_base_cmd() -> list[str]:
 
 def _download_cmd(url: str, m3u_name: str | None = None,
                   use_cookies: bool = True) -> list[str]:
-    cmd = _spotdl_base_cmd() + ["download", url]
+    # Discover hands over many single-track links at once, separated by
+    # spaces: one spotDL start for forty songs instead of forty.
+    targets = (url.split() if url.startswith("https://open.spotify.com/track/")
+               else [url])
+    cmd = _spotdl_base_cmd() + ["download", *targets]
     if (use_cookies and cfg.downloads.youtube_cookie_file
             and os.path.exists(cfg.downloads.youtube_cookie_file)):
         cmd += ["--cookie-file", cfg.downloads.youtube_cookie_file]

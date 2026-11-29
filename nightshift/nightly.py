@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import syncreg
 from .config import cfg
-from . import cookies, lyrics, notify, tagtidy
+from . import aigenre, cookies, lyrics, notify, tagtidy
 from .downloader import (AUDIO_EXTS, build_ytdlp_cmd,
                          drop_redundant_copies, write_m3u_for_dirs)
 from .spotify import (PROVIDER_FAILURE, YTDLP_ARGS,
@@ -93,6 +93,9 @@ def run_nightly(emit_fn=None) -> bool:
 
         # --- Step 2.7: SoundCloud/YouTube sync registry ---
         reg_synced, reg_new = _registry_sync_step(log, emit_fn)
+
+        # --- Step 2.8: genres last.fm did not know, decided by Claude ---
+        _ai_genre_step(log, emit_fn)
 
         # --- Step 3: timestamp + statistics ---
         ts_file.parent.mkdir(parents=True, exist_ok=True)
@@ -489,6 +492,24 @@ def _spelling_step(log, emit_fn, beet_cmd: list[str]) -> None:
         fixed += 1
     if fixed:
         _log_line(log, emit_fn, f"  Genre spelling corrected: {fixed} track(s)")
+
+
+def _ai_genre_step(log, emit_fn) -> None:
+    """Genres for every track that still has none, from Claude.
+
+    Runs over the whole beets library, not only tonight's files: a track
+    Claude could not place is remembered and not asked again, so after the
+    first night this only sees what arrived since.
+    """
+    if not aigenre.available():
+        return
+    _log_line(log, emit_fn, "→ Step 2.8: Genres for tracks without one (Claude)")
+    try:
+        n = aigenre.fill(log=lambda line: _log_line(log, emit_fn, line))
+    except Exception as e:  # a genre pass must never fail the night
+        _log_line(log, emit_fn, f"  ⚠ AI genres failed: {e}")
+        return
+    _log_line(log, emit_fn, f"  AI genres set: {n}")
 
 
 def _lyrics_step(log, emit_fn, new_files: list[str]):

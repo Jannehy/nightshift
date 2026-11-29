@@ -11,6 +11,9 @@ services:
       # Your music library. Change the left side only – inside the container
       # the library is always /music.
       - /path/to/your/music:/music
+      # Optional, for Discover: Navidrome's data folder, read-only. Play
+      # counts and listening history live in navidrome.db, there is no API.
+      # - /path/to/navidrome/data:/navidrome:ro
     environment:
       # The user the files should belong to. Must be able to write to the
       # library: id -u and id -g on the host tell you the numbers.

@@ -85,6 +85,19 @@ DEFAULTS: dict = {
         "cookie_warn_days": 14,
         "notify_cookies": True,
     },
+    # Claude for genres and discovery. Off until a key is set; the key can
+    # live in config.yaml or in a file of its own (api_key_file).
+    "ai": {
+        "enabled": False,
+        "api_key": "",
+        "api_key_file": "",
+        "model": "claude-opus-5-5",
+    },
+    "discover": {
+        # Navidrome's database, mounted read-only: play counts and history
+        # have no API.
+        "navidrome_db": "/navidrome/navidrome.db",
+    },
     "logging": {
         "dir": "/config/logs",
     },

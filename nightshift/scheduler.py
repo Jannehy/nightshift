@@ -47,8 +47,23 @@ def start():
         max_instances=1,
         coalesce=True,
     )
+    # Refreshing discover playlists (weekly/monthly): checked every morning,
+    # after the nightly run has added and tagged what came in overnight.
+    _scheduler.add_job(
+        _discover_due,
+        CronTrigger(hour=6, minute=30),
+        id="discover",
+        max_instances=1,
+        coalesce=True,
+    )
     _scheduler.start()
     return _scheduler
+
+
+def _discover_due():
+    from . import aigenre, discover
+    if aigenre.available():
+        discover.run_due()
 
 
 def reschedule():

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <title>Nightshift · Discover</title>
+  {% include "_head.html" %}
+  <style>
+    .fam-row { display: grid; grid-template-columns: 9rem 1fr 3.2rem; gap: 0.7rem; align-items: center; margin: 0.35rem 0; font-size: 0.88rem; }
+    .fam-row .bar { height: 8px; }
+    .fam-row small { color: var(--ink-faint); text-align: right; font-variant-numeric: tabular-nums; }
+    .fam-artists { grid-column: 2 / 4; color: var(--ink-faint); font-size: 0.75rem; margin-top: -0.25rem; }
+    .slider-line { display: flex; align-items: center; gap: 1rem; }
+    .slider-line input[type=range] { flex: 1; accent-color: var(--accent); }
+    .slider-line output { font-family: "Space Grotesk", sans-serif; font-size: 1.6rem; min-width: 4.5rem; text-align: right; color: var(--accent); }
+    .split { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.8rem 0; }
+    .chip { padding: 0.25rem 0.6rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.78rem; color: var(--ink-dim); }
+    .chip b { color: var(--ink); font-weight: 600; }
+    .picks { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+    .pick { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.75rem; border-bottom: 1px solid var(--line); font-size: 0.86rem; }
+    .pick:last-child { border-bottom: 0; }
+    .pick .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pick .who small { color: var(--ink-faint); margin-left: 0.4rem; }
+    .pick button { padding: 0.1rem 0.5rem; }
+    .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+    .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.6rem; margin-bottom: 1rem; }
+    .kind { text-align: left; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); cursor: pointer; }
+    .kind b { display: block; font-size: 0.88rem; margin-bottom: 0.15rem; }
+    .kind span { font-size: 0.74rem; color: var(--ink-faint); }
+    .kind.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .pl-item { display: flex; gap: 0.8rem; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+    .pl-item:last-child { border-bottom: 0; }
+    .pl-item .meta { flex: 1; min-width: 0; }
+    .pl-item .meta small { display: block; color: var(--ink-faint); font-size: 0.76rem; margin-top: 0.15rem; }
+    .pl-item select { width: auto; padding: 0.35rem 0.5rem; font-size: 0.8rem; }
+    .log-lines { font-family: "JetBrains Mono", monospace; font-size: 0.75rem; color: var(--ink-dim); margin-top: 0.6rem; max-height: 9rem; overflow-y: auto; }
+    @media (max-width: 560px) { .fam-row { grid-template-columns: 6.5rem 1fr 2.8rem; } }
+  </style>
+</head>
+<body>
+  {% include "_topbar.html" %}
+  <main class="container">
+    <h1 class="page-title" data-i18n="disc.title">Entdecken</h1>
+    <p class="page-sub" data-i18n="disc.sub">Neue Musik und Playlists nach deinem Hörprofil – ausgewählt von Claude.</p>
+
+    <section class="card" id="user-card" style="display:none">
+      <label for="user-sel" data-i18n="disc.user">Hörprofil von</label>
+      <select id="user-sel"></select>
+    </section>
+
+    <p class="error-msg" id="top-error" style="display:none"></p>
+
+    <section class="card">
+      <h2 data-i18n="disc.profile">Dein Hörprofil</h2>
+      <div id="profile"></div>
+      <p class="hint" id="profile-hint"></p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="disc.expand">Bibliothek erweitern</h2>
+      <p class="hint" style="margin-top:-0.5rem;margin-bottom:1rem" data-i18n="disc.expand.hint">Wähle, wie viele neue Songs dazukommen sollen. Sie werden nach deinen Genre-Anteilen aufgeteilt und bleiben dauerhaft in der Bibliothek.</p>
+      <div class="slider-line">
+        <input type="range" id="count" min="0" max="5000" step="50" value="500">
+        <output id="count-out">500</output>
+      </div>
+      <div class="split" id="split"></div>
+      <div class="actions">
+        <button id="expand-btn" data-i18n="disc.expand.go">Vorschläge suchen</button>
+        <span class="hint" id="expand-status"></span>
+      </div>
+      <div class="log-lines" id="expand-log"></div>
+      <div id="preview" style="display:none; margin-top:1rem">
+        <p class="hint" id="preview-head"></p>
+        <div class="picks" id="picks"></div>
+        <div class="actions">
+          <button id="confirm-btn" data-i18n="disc.expand.load">Alle laden</button>
+          <span class="hint" id="confirm-status"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="disc.pl">KI-Playlists</h2>
+      <div class="kinds" id="kinds"></div>
+      <div id="kind-form" style="display:none">
+        <div class="field" id="f-genre" style="display:none">
+          <label data-i18n="disc.pl.genre">Genre</label>
+          <select id="pl-genre"></select>
+        </div>
+        <div class="field" id="f-prompt" style="display:none">
+          <label data-i18n="disc.pl.prompt">Wonach soll sie klingen?</label>
+          <input type="text" id="pl-prompt" maxlength="300" data-i18n-ph="disc.pl.prompt.ph" placeholder="z. B. Sonntagmorgen, ruhig, etwas Jazz">
+        </div>
+        <div class="row">
+          <div class="field">
+            <label data-i18n="disc.pl.size">Anzahl Songs</label>
+            <input type="number" id="pl-size" min="10" max="300" value="50">
+          </div>
+          <div class="field">
+            <label data-i18n="disc.pl.schedule">Aktualisieren</label>
+            <select id="pl-schedule">
+              <option value="once" data-i18n="disc.sched.once">Einmalig</option>
+              <option value="weekly" data-i18n="disc.sched.weekly">Jede Woche</option>
+              <option value="monthly" data-i18n="disc.sched.monthly">Jeden Monat</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="pl-create" data-i18n="disc.pl.create">Playlist erstellen</button>
+          <span class="hint" id="pl-status"></span>
+        </div>
+      </div>
+      <div id="pl-list" style="margin-top:1rem"></div>
+    </section>
+    <p class="hint" id="usage"></p>
+  </main>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const $ = (id) => document.getElementById(id);
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+      const T = (key, vars) => Object.entries(vars || {}).reduce((s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
+      let user = null, prof = [], kind = null, poll = null;
+
+      const KINDS = [
+        ["genre", "disc.k.genre", "disc.k.genre.d"],
+        ["prompt", "disc.k.prompt", "disc.k.prompt.d"],
+        ["monthly", "disc.k.monthly", "disc.k.monthly.d"],
+        ["weekly", "disc.k.weekly", "disc.k.weekly.d"],
+        ["rediscover", "disc.k.rediscover", "disc.k.rediscover.d"],
+        ["rotation", "disc.k.rotation", "disc.k.rotation.d"],
+      ];
+
+      function err(msg) { $("top-error").textContent = msg || ""; $("top-error").style.display = msg ? "block" : "none"; }
+      const q = () => (user ? "?user=" + encodeURIComponent(user) : "");
+
+      async function loadProfile() {
+        try {
+          const d = await NS.api("/api/discover/profile" + q());
+          user = d.user;
+          if (d.users.length > 1) {
+            $("user-card").style.display = "";
+            $("user-sel").innerHTML = "";
+            d.users.forEach((u) => { const o = el("option", "", u); o.value = u; o.selected = u === user; $("user-sel").appendChild(o); });
+          }
+          prof = d.profile;
+          const box = $("profile"); box.innerHTML = "";
+          const max = prof.length ? prof[0].share : 1;
+          prof.slice(0, 12).forEach((p) => {
+            const row = el("div", "fam-row");
+            row.appendChild(el("span", "", p.family));
+            const bar = el("div", "bar"); const i = el("i"); i.style.width = (p.share / max * 100) + "%"; bar.appendChild(i);
+            row.appendChild(bar);
+            row.appendChild(el("small", "", (p.share * 100).toFixed(1) + " %"));
+            if (p.artists.length) row.appendChild(el("div", "fam-artists", p.artists.slice(0, 5).join(" · ")));
+            box.appendChild(row);
+          });
+          $("profile-hint").textContent = T("disc.profile.hint", { songs: d.songs.toLocaleString(), untagged: d.untagged.toLocaleString() });
+          $("usage").textContent = T("disc.usage", { usd: d.usage_month.toFixed(2) });
+          if (!d.ai) err(NS.t("disc.noai"));
+          const gs = $("pl-genre"); gs.innerHTML = "";
+          prof.filter((p) => p.family !== "Sonstige").forEach((p) => { const o = el("option", "", p.family); o.value = p.family; gs.appendChild(o); });
+          renderSplit();
+          loadPlaylists();
+        } catch (e) { err(e.message); }
+      }
+
+      function renderSplit() {
+        const n = +$("count").value; $("count-out").textContent = n.toLocaleString();
+        const fams = prof.filter((p) => p.family !== "Sonstige").slice(0, 12);
+        const total = fams.reduce((a, p) => a + p.share, 0) || 1;
+        const box = $("split"); box.innerHTML = "";
+        fams.forEach((p) => {
+          const k = Math.round(n * p.share / total);
+          if (!k) return;
+          const c = el("span", "chip"); c.appendChild(el("b", "", k + " ")); c.appendChild(document.createTextNode(p.family)); box.appendChild(c);
+        });
+        $("expand-btn").disabled = n === 0;
+      }
+      $("count").addEventListener("input", renderSplit);
+      $("user-sel").addEventListener("change", (e) => { user = e.target.value; loadProfile(); });
+
+      // ---------------- expand
+      $("expand-btn").addEventListener("click", async () => {
+        try {
+          await NS.api("/api/discover/expand", { method: "POST", body: { count: +$("count").value, user } });
+          $("preview").style.display = "none";
+          watchExpand();
+        } catch (e) { err(e.message); }
+      });
+
+      async function watchExpand() {
+        clearTimeout(poll);
+        const s = await NS.api("/api/discover/expand");
+        $("expand-log").textContent = "";
+        (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", l)); });
+        $("expand-btn").disabled = !!s.running;
+        if (s.running) { $("expand-status").textContent = NS.t("disc.expand.running"); poll = setTimeout(watchExpand, 2500); return; }
+        $("expand-status").textContent = s.error ? "⚠ " + s.error : "";
+        if (s.picks && s.picks.length) showPicks(s);
+      }
+
+      function showPicks(s) {
+        $("preview").style.display = "";
+        $("preview-head").textContent = T("disc.expand.found", { n: s.picks.length, usd: (s.cost || 0).toFixed(2) });
+        const box = $("picks"); box.innerHTML = "";
+        s.picks.forEach((p, i) => {
+          const row = el("div", "pick");
+          const who = el("span", "who", p.artist + " – " + p.title); who.appendChild(el("small", "", p.family));
+          const rm = el("button", "ghost", "✕"); rm.title = NS.t("disc.expand.drop");
+          rm.addEventListener("click", async () => { await NS.api("/api/discover/expand/drop", { method: "POST", body: { index: i } }); watchExpand(); });
+          row.appendChild(who); row.appendChild(rm); box.appendChild(row);
+        });
+      }
+
+      $("confirm-btn").addEventListener("click", async () => {
+        $("confirm-btn").disabled = true;
+        try {
+          const r = await NS.api("/api/discover/expand/confirm", { method: "POST", body: {} });
+          $("confirm-status").textContent = T("disc.expand.queued", { n: r.count });
+          followJob(r.job_id, $("confirm-status"));
+        } catch (e) { $("confirm-status").textContent = "⚠ " + e.message; }
+        $("confirm-btn").disabled = false;
+      });
+
+      async function followJob(id, target, then) {
+        const d = await NS.api("/api/discover/job/" + id);
+        let end = false;
+        (d.events || []).forEach((ev) => {
+          if (ev.type === "log" && ev.line) target.textContent = ev.line;
+          if (ev.type === "done") { target.textContent = "✓ " + ev.message; end = true; }
+          if (ev.type === "error") { target.textContent = "⚠ " + ev.message; end = true; }
+        });
+        if (end || d.gone) { if (then) then(); return; }
+        setTimeout(() => followJob(id, target, then), 3000);
+      }
+
+      // ---------------- playlists
+      const kinds = $("kinds");
+      KINDS.forEach(([k, name, desc]) => {
+        const b = el("button", "kind"); b.dataset.k = k;
+        const bn = el("b"); bn.dataset.i18n = name; bn.textContent = NS.t(name);
+        const sd = el("span"); sd.dataset.i18n = desc; sd.textContent = NS.t(desc);
+        b.appendChild(bn); b.appendChild(sd);
+        b.addEventListener("click", () => {
+          kind = k;
+          kinds.querySelectorAll(".kind").forEach((x) => x.classList.toggle("on", x.dataset.k === k));
+          $("kind-form").style.display = "";
+          $("f-genre").style.display = k === "genre" ? "" : "none";
+          $("f-prompt").style.display = k === "prompt" ? "" : "none";
+          $("pl-schedule").value = { monthly: "monthly", weekly: "weekly", rotation: "weekly" }[k] || "once";
+        });
+        kinds.appendChild(b);
+      });
+
+      $("pl-create").addEventListener("click", async () => {
+        $("pl-create").disabled = true;
+        try {
+          const r = await NS.api("/api/discover/playlists", { method: "POST", body: {
+            kind, user, genre: $("pl-genre").value, prompt: $("pl-prompt").value,
+            size: +$("pl-size").value, schedule: $("pl-schedule").value } });
+          $("pl-status").textContent = NS.t("disc.pl.building");
+          loadPlaylists();
+          followJob(r.job_id, $("pl-status"), loadPlaylists);
+        } catch (e) { $("pl-status").textContent = "⚠ " + e.message; }
+        $("pl-create").disabled = false;
+      });
+
+      async function loadPlaylists() {
+        const d = await NS.api("/api/discover/playlists" + q());
+        const box = $("pl-list"); box.innerHTML = "";
+        d.playlists.forEach((p) => {
+          const row = el("div", "pl-item");
+          const meta = el("div", "meta");
+          meta.appendChild(el("b", "", p.last_title || p.title || NS.t("disc.k." + p.kind)));
+          const when = p.last_run ? new Date(p.last_run * 1000).toLocaleString() : NS.t("disc.pl.pending");
+          meta.appendChild(el("small", "", p.last_error ? "⚠ " + p.last_error
+            : (p.last_count ? T("disc.pl.info", { n: p.last_count, when }) : when) + (p.last_note ? " · " + p.last_note : "")));
+          const sched = el("select");
+          ["once", "weekly", "monthly"].forEach((v) => { const o = el("option", "", NS.t("disc.sched." + v)); o.value = v; o.selected = p.schedule === v; sched.appendChild(o); });
+          sched.addEventListener("change", () => NS.api("/api/discover/playlists/" + p.id, { method: "PATCH", body: { schedule: sched.value } }));
+          const run = el("button", "ghost", NS.t("disc.pl.run")); run.style.padding = "0.35rem 0.7rem";
+          run.addEventListener("click", async () => {
+            run.disabled = true;
+            const r = await NS.api("/api/discover/playlists/" + p.id + "/run", { method: "POST", body: {} });
+            followJob(r.job_id, meta.lastChild, loadPlaylists);
+          });
+          const del = el("button", "ghost", "✕"); del.style.padding = "0.35rem 0.6rem";
+          del.addEventListener("click", async () => {
+            if (!confirm(T("disc.pl.delete", { name: p.last_title || p.kind }))) return;
+            await NS.api("/api/discover/playlists/" + p.id, { method: "DELETE" });
+            loadPlaylists();
+          });
+          row.appendChild(meta); row.appendChild(sched); row.appendChild(run); row.appendChild(del);
+          box.appendChild(row);
+        });
+      }
+
+      document.addEventListener("ns:lang", () => { renderSplit(); loadPlaylists(); });
+      loadProfile();
+      watchExpand();
+    });
+  </script>
+</body>
+</html>

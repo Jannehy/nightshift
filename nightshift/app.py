@@ -16,8 +16,8 @@ from pathlib import Path
 from flask import (Flask, Response, jsonify, redirect, render_template,
                    request, session)
 
-from . import (__version__, auth, beetsconf, cookies, navidrome, nightly,
-               notify, scheduler, syncreg)
+from . import (__version__, aigenre, auth, beetsconf, cookies, discover,
+               navidrome, nightly, notify, scheduler, syncreg)
 from .config import DEFAULTS, cfg
 from .downloader import run_ytdlp_download
 from .jobs import enqueue, jobs, new_job, queue_status
@@ -744,6 +744,170 @@ def create_app() -> Flask:
         except Exception:
             pass
         return jsonify({"ok": True})
+
+    # ------------------------------------------------------------------
+    # Discover: grow the library, AI playlists
+    # ------------------------------------------------------------------
+    def _discover_user() -> str:
+        """Whose profile: one's own; an admin may name any Navidrome user."""
+        me = auth.current_user()["username"]
+        asked = request.args.get("user")
+        if not asked and request.method != "GET":
+            asked = (request.get_json(silent=True) or {}).get("user")
+        return asked if asked and auth.is_admin() else me
+
+    def _discover_ready():
+        if not aigenre.available():
+            return jsonify({"error": "Claude ist nicht eingerichtet (ai.enabled / ai.api_key)"}), 400
+        return None
+
+    @app.route("/discover")
+    @auth.login_required
+    def discover_page():
+        return render_template("discover.html", active="discover")
+
+    @app.route("/api/discover/profile")
+    @auth.login_required
+    def discover_profile():
+        user = _discover_user()
+        try:
+            songs = discover.library(user)
+        except Exception as e:
+            return jsonify({"error": str(e)}), 400
+        prof = discover.profile(songs)
+        untagged = sum(1 for s in songs.values() if not s["genres"])
+        return jsonify({
+            "user": user,
+            "users": discover.nd_users() if auth.is_admin() else [user],
+            "profile": prof,
+            "songs": len(songs),
+            "untagged": untagged,
+            "ai": aigenre.available(),
+            "usage_month": round(discover.usage_this_month(), 2),
+            "families": [f for f, _ in discover.FAMILIES],
+        })
+
+    @app.route("/api/discover/expand", methods=["GET"])
+    @auth.login_required
+    def discover_expand_state():
+        return jsonify(discover.expand_state())
+
+    @app.route("/api/discover/expand", methods=["POST"])
+    @auth.login_required
+    def discover_expand_start():
+        if (err := _discover_ready()):
+            return err
+        data = request.get_json(silent=True) or {}
+        count = max(1, min(int(data.get("count") or 0), 5000))
+        fams = data.get("families") or None
+        if not discover.start_expand(_discover_user(), count, fams):
+            return jsonify({"error": "Es läuft schon eine Suche"}), 409
+        return jsonify({"ok": True})
+
+    @app.route("/api/discover/expand/drop", methods=["POST"])
+    @auth.login_required
+    def discover_expand_drop():
+        discover.drop_pick(int((request.json or {}).get("index", -1)))
+        return jsonify({"ok": True})
+
+    @app.route("/api/discover/expand/confirm", methods=["POST"])
+    @auth.login_required
+    def discover_expand_confirm():
+        state = discover.expand_state()
+        if state.get("running") or not state.get("picks"):
+            return jsonify({"error": "Keine Vorschläge zum Laden"}), 400
+        job_id, _ = new_job()
+        position = enqueue(job_id, discover.run_download, state["picks"],
+                           auth.current_user()["username"], label="Entdecken")
+        return jsonify({"job_id": job_id, "position": position,
+                        "count": len(state["picks"])})
+
+    @app.route("/api/discover/playlists", methods=["GET"])
+    @auth.login_required
+    def discover_playlists():
+        user = None if (auth.is_admin() and request.args.get("all")) else _discover_user()
+        return jsonify({"playlists": discover.list_playlists(user),
+                        "kinds": list(discover.KINDS)})
+
+    @app.route("/api/discover/playlists", methods=["POST"])
+    @auth.login_required
+    def discover_playlist_create():
+        if (err := _discover_ready()):
+            return err
+        data = request.json or {}
+        kind = data.get("kind")
+        if kind not in discover.KINDS:
+            return jsonify({"error": "Unbekannte Playlist-Art"}), 400
+        if kind == "genre" and not data.get("genre"):
+            return jsonify({"error": "Genre fehlt"}), 400
+        if kind == "prompt" and not (data.get("prompt") or "").strip():
+            return jsonify({"error": "Beschreibung fehlt"}), 400
+        p = {"kind": kind, "user": _discover_user(),
+             "genre": data.get("genre") or "",
+             "prompt": (data.get("prompt") or "").strip()[:300],
+             "title": (data.get("title") or "").strip()[:80],
+             "size": max(10, min(int(data.get("size") or 50), 300)),
+             "schedule": data.get("schedule") if data.get("schedule") in ("once", "weekly", "monthly") else "once"}
+        p = discover.save_playlist(p)
+        job_id, _ = new_job()
+        enqueue(job_id, discover.run_playlist, p["id"], label="Playlist")
+        return jsonify({"playlist": p, "job_id": job_id})
+
+    def _own_playlist(pid):
+        p = next((x for x in discover.list_playlists() if x["id"] == pid), None)
+        if not p or (p["user"].lower() != auth.current_user()["username"].lower()
+                     and not auth.is_admin()):
+            return None
+        return p
+
+    @app.route("/api/discover/playlists/<pid>", methods=["PATCH"])
+    @auth.login_required
+    def discover_playlist_update(pid):
+        p = _own_playlist(pid)
+        if not p:
+            return jsonify({"error": "Nicht gefunden"}), 404
+        data = request.json or {}
+        if data.get("schedule") in ("once", "weekly", "monthly"):
+            p["schedule"] = data["schedule"]
+        if "size" in data:
+            p["size"] = max(10, min(int(data["size"] or 50), 300))
+        return jsonify({"playlist": discover.save_playlist(p)})
+
+    @app.route("/api/discover/playlists/<pid>/run", methods=["POST"])
+    @auth.login_required
+    def discover_playlist_run(pid):
+        if (err := _discover_ready()):
+            return err
+        p = _own_playlist(pid)
+        if not p:
+            return jsonify({"error": "Nicht gefunden"}), 404
+        job_id, _ = new_job()
+        position = enqueue(job_id, discover.run_playlist, pid, label="Playlist")
+        return jsonify({"job_id": job_id, "position": position})
+
+    @app.route("/api/discover/playlists/<pid>", methods=["DELETE"])
+    @auth.login_required
+    def discover_playlist_delete(pid):
+        if not _own_playlist(pid):
+            return jsonify({"error": "Nicht gefunden"}), 404
+        discover.delete_playlist(pid)
+        return jsonify({"ok": True})
+
+    @app.route("/api/discover/job/<job_id>")
+    @auth.login_required
+    def discover_job(job_id):
+        """Poll instead of SSE: drains what a queue task emitted so far."""
+        q = jobs.get(job_id)
+        if q is None:
+            return jsonify({"events": [], "gone": True})
+        events = []
+        while True:
+            try:
+                events.append(q.get_nowait())
+            except queue.Empty:
+                break
+        return jsonify({"events": events})
+
 
     return app
 
