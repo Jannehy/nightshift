@@ -20,7 +20,7 @@ from . import (__version__, aigenre, auth, beetsconf, cookies, discover,
                navidrome, nightly, notify, scheduler, syncreg)
 from .config import DEFAULTS, cfg
 from .downloader import run_ytdlp_download
-from .jobs import enqueue, jobs, new_job, queue_status
+from .jobs import enqueue, jobs, new_job, queue_status, start_thread
 from .logs import (LiveLog, download_log_path, nightly_log_path,
                    remove_download_log)
 from .search import bp as search_bp
@@ -762,31 +762,78 @@ def create_app() -> Flask:
             return jsonify({"error": "Claude ist nicht eingerichtet (ai.enabled / ai.api_key)"}), 400
         return None
 
+    # The listening profile is cached per user and handed to the page with
+    # the HTML, so the page opens complete instead of filling in (and jumping)
+    # a moment later. A copy older than PROFILE_TTL is still served at once and
+    # refreshed in the background for the next visit.
+    PROFILE_TTL = 600
+    profile_cache: dict[str, tuple[float, dict]] = {}
+    profile_busy: set[str] = set()
+
+    def _compute_profile(user: str) -> dict:
+        songs = discover.library(user)
+        data = {
+            "user": user,
+            "profile": discover.profile(songs),
+            "songs": len(songs),
+            "untagged": sum(1 for s in songs.values() if not s["genres"]),
+        }
+        profile_cache[user.lower()] = (time.time(), data)
+        return data
+
+    def _refresh_profile(user: str) -> None:
+        try:
+            _compute_profile(user)
+        except Exception:
+            pass
+        finally:
+            profile_busy.discard(user.lower())
+
+    def _profile_payload(user: str) -> dict:
+        hit = profile_cache.get(user.lower())
+        if hit is None:
+            data = _compute_profile(user)
+        else:
+            data = hit[1]
+            if time.time() - hit[0] > PROFILE_TTL and user.lower() not in profile_busy:
+                profile_busy.add(user.lower())
+                start_thread(_refresh_profile, user)
+        return {
+            **data,
+            "users": discover.nd_users() if auth.is_admin() else [user],
+            "ai": aigenre.available(),
+            "usage_month": round(discover.usage_this_month(), 2),
+            "families": [f for f, _ in discover.FAMILIES],
+        }
+
+    def _warm_profiles() -> None:
+        # Right after a (re)start the first visit would otherwise wait for
+        # the database read - several seconds while downloads keep the disk busy.
+        try:
+            for u in discover.nd_users():
+                _refresh_profile(u)
+        except Exception:
+            pass
+
+    if cfg.exists:
+        start_thread(_warm_profiles)
+
     @app.route("/discover")
     @auth.login_required
     def discover_page():
-        return render_template("discover.html")
+        try:
+            initial = _profile_payload(_discover_user())
+        except Exception:
+            initial = None  # the page asks again and shows the error
+        return render_template("discover.html", initial_profile=initial)
 
     @app.route("/api/discover/profile")
     @auth.login_required
     def discover_profile():
-        user = _discover_user()
         try:
-            songs = discover.library(user)
+            return jsonify(_profile_payload(_discover_user()))
         except Exception as e:
             return jsonify({"error": str(e)}), 400
-        prof = discover.profile(songs)
-        untagged = sum(1 for s in songs.values() if not s["genres"])
-        return jsonify({
-            "user": user,
-            "users": discover.nd_users() if auth.is_admin() else [user],
-            "profile": prof,
-            "songs": len(songs),
-            "untagged": untagged,
-            "ai": aigenre.available(),
-            "usage_month": round(discover.usage_this_month(), 2),
-            "families": [f for f, _ in discover.FAMILIES],
-        })
 
     @app.route("/api/discover/expand", methods=["GET"])
     @auth.login_required

@@ -148,21 +148,13 @@
       function err(msg) { $("top-error").textContent = msg || ""; $("top-error").style.display = msg ? "block" : "none"; }
       const q = () => (user ? "?user=" + encodeURIComponent(user) : "");
 
-      // The last profile is kept in the browser and drawn at once; the fresh
-      // one replaces it a moment later. Without it the page opened empty and
-      // everything below jumped down when the profile arrived.
-      const cacheKey = () => "ns-disc-profile:" + (user || "");
+      // The server sends the profile along with the page (cached per user),
+      // so it is there from the first paint; it is only fetched when that
+      // failed or when an admin switches to someone else's profile.
       let shown = null;
       async function loadProfile() {
-        const key = cacheKey();
-        let cached = null;
-        try { cached = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { /* ignore */ }
-        if (cached) showProfile(cached);
         try {
-          const d = await NS.api("/api/discover/profile" + q());
-          const fresh = JSON.stringify(d);
-          try { localStorage.setItem(key, fresh); } catch (e) { /* full */ }
-          if (!cached || JSON.stringify(cached) !== fresh) showProfile(d);
+          showProfile(await NS.api("/api/discover/profile" + q()));
         } catch (e) { err(e.message); }
       }
 
@@ -355,7 +347,8 @@
       }
 
       document.addEventListener("ns:lang", () => { if (shown) showProfile(shown); else renderSplit(); watchExpand(); });
-      loadProfile();
+      const initial = {{ initial_profile | tojson }};
+      if (initial) showProfile(initial); else loadProfile();
       watchExpand();
     });
   </script>
