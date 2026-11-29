@@ -34,6 +34,12 @@ folder of audio files.
   signed in, and no download overwrites a playlist that belongs to somebody
   else: Spotify hands every account its own "Daily Mix 3", so the second one
   is filed as `Daily Mix 3 (2)` and still shows up under its real title
+- **Playlist manager (admins)** – one page lists every playlist in Navidrome,
+  with cover, owner and visibility. Change the owner, make a playlist public,
+  rename it, edit its comment or delete it; each change goes out the moment it
+  is made. A rename or owner change on a sync playlist is stored in the sync
+  entry as well, and deleting a file-based playlist moves its m3u8 into
+  `.geloeschte-playlists/` so the next scan does not bring it back
 - **Cookie watch** – Nightshift checks whether the YouTube and SoundCloud
   cookies it was given are still signed in, warns on the start page and can
   send a push, so a dead cookie file does not cost you a night

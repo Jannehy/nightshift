@@ -4,6 +4,7 @@
     <a href="/" data-i18n="nav.download" class="{{ 'active' if active == 'download' }}">Download</a>
     <a href="/search" data-i18n="nav.search" class="{{ 'active' if active == 'search' }}">Suche</a>
     <a href="/sync" data-i18n="nav.sync" class="{{ 'active' if active == 'sync' }}">Sync</a>
+    <a href="/playlists" id="nav-playlists" data-i18n="nav.playlists" class="{{ 'active' if active == 'playlists' }}" style="display:none">Playlists</a>
     <a href="/settings" id="nav-settings" data-i18n="nav.settings" class="{{ 'active' if active == 'settings' }}" style="display:none">Einstellungen</a>
   </nav>
   <span class="spacer"></span>
@@ -35,7 +36,10 @@
     try {
       const me = await NS.api("/api/me");
       document.getElementById("user-name").textContent = me.user.username;
-      if (me.is_admin) document.getElementById("nav-settings").style.display = "";
+      if (me.is_admin) {
+        document.getElementById("nav-settings").style.display = "";
+        document.getElementById("nav-playlists").style.display = "";
+      }
       window.NS_ME = me;
       document.dispatchEvent(new CustomEvent("ns:me", { detail: me }));
     } catch (e) { location.href = "/login"; }

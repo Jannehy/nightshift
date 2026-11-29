@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <title>Nightshift · Playlists</title>
+  {% include "_head.html" %}
+</head>
+<body>
+  {% include "_topbar.html" %}
+  <main class="container">
+    <h1 class="page-title" data-i18n="pl.title">Playlists</h1>
+    <p class="page-sub" data-i18n="pl.sub">Alle Playlists in Navidrome.</p>
+
+    <section class="card">
+      <div class="pl-toolbar">
+        <input type="text" id="pl-search" data-i18n-ph="pl.search" placeholder="Suchen …" autocomplete="off">
+        <select id="pl-owner" aria-label="Owner"></select>
+        <div class="seg" id="pl-vis" role="group">
+          <button data-v="all" class="on" data-i18n="pl.filter.all">Alle</button>
+          <button data-v="public" data-i18n="pl.public">Öffentlich</button>
+          <button data-v="private" data-i18n="pl.private">Privat</button>
+        </div>
+      </div>
+      <p class="hint" id="pl-count"></p>
+      <div id="pl-list"></div>
+      <p id="pl-empty" class="hint" style="display:none" data-i18n="pl.empty"></p>
+      <p class="error-msg" id="pl-error" style="display:none"></p>
+    </section>
+  </main>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const list = document.getElementById("pl-list");
+      const empty = document.getElementById("pl-empty");
+      const err = document.getElementById("pl-error");
+      const count = document.getElementById("pl-count");
+      const search = document.getElementById("pl-search");
+      const ownerSel = document.getElementById("pl-owner");
+      const vis = document.getElementById("pl-vis");
+
+      let playlists = [];
+      let users = [];
+      let openId = null;
+      let visFilter = "all";
+
+      const el = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+      };
+      const fill = (key, vars) => Object.entries(vars || {}).reduce(
+        (s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
+
+      function showError(msg) {
+        err.textContent = msg;
+        err.style.display = msg ? "block" : "none";
+      }
+
+      function fmtDuration(sec) {
+        sec = Math.round(sec || 0);
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+        return h ? `${h}:${String(m).padStart(2, "0")} h` : `${m} min`;
+      }
+
+      function initials(name) {
+        return (name || "?").replace(/[^\p{L}\p{N} ]/gu, "").trim()
+          .split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "♪";
+      }
+
+      function fillOwnerFilter() {
+        const keep = ownerSel.value;
+        ownerSel.innerHTML = "";
+        const all = el("option", "", NS.t("pl.filter.allOwners"));
+        all.value = "";
+        ownerSel.appendChild(all);
+        users.forEach((u) => {
+          const o = el("option", "", u.userName);
+          o.value = u.id;
+          ownerSel.appendChild(o);
+        });
+        ownerSel.value = keep;
+      }
+
+      function visible() {
+        const q = search.value.trim().toLowerCase();
+        return playlists.filter((p) =>
+          (!q || p.name.toLowerCase().includes(q) || p.comment.toLowerCase().includes(q)) &&
+          (!ownerSel.value || p.ownerId === ownerSel.value) &&
+          (visFilter === "all" || (visFilter === "public") === p.public));
+      }
+
+      function render() {
+        list.innerHTML = "";
+        const rows = visible();
+        empty.style.display = rows.length ? "none" : "block";
+        count.textContent = fill("pl.count", { n: rows.length, total: playlists.length });
+        rows.forEach((p) => {
+          list.appendChild(row(p));
+          if (p.id === openId) list.appendChild(editor(p));
+        });
+      }
+
+      function switchFor(p, onChange) {
+        const lab = el("label", "switch");
+        lab.title = NS.t(p.public ? "pl.public" : "pl.private");
+        const cb = el("input");
+        cb.type = "checkbox";
+        cb.checked = p.public;
+        cb.setAttribute("aria-label", NS.t("pl.public"));
+        cb.addEventListener("click", (e) => e.stopPropagation());
+        cb.addEventListener("change", () => onChange(cb));
+        lab.appendChild(cb);
+        lab.appendChild(el("span", "slider"));
+        lab.addEventListener("click", (e) => e.stopPropagation());
+        return lab;
+      }
+
+      function row(p) {
+        const r = el("div", "pl-row" + (p.id === openId ? " open" : ""));
+        r.tabIndex = 0;
+
+        const cover = el("div", "pl-cover");
+        cover.appendChild(el("span", "", initials(p.name)));
+        const img = new Image();
+        img.alt = "";
+        img.loading = "lazy";
+        img.onload = () => cover.appendChild(img);
+        img.src = `/api/nd-playlists/${encodeURIComponent(p.id)}/cover?v=${encodeURIComponent(p.updatedAt)}`;
+
+        const meta = el("div", "pl-meta");
+        meta.appendChild(el("b", "", p.name));
+        const line = el("small");
+        line.appendChild(el("span", "pl-owner", p.ownerName));
+        line.appendChild(document.createTextNode(
+          " · " + fill("pl.tracks", { n: p.songCount }) + " · " + fmtDuration(p.duration)));
+        meta.appendChild(line);
+        const tags = el("div", "pl-tags");
+        if (p.nightshift) tags.appendChild(el("span", "badge accent", NS.t("pl.badge.nightshift")));
+        else if (p.file) tags.appendChild(el("span", "badge", NS.t("pl.badge.file")));
+        if (p.smart) tags.appendChild(el("span", "badge", NS.t("pl.badge.smart")));
+        if (tags.childNodes.length) meta.appendChild(tags);
+
+        const right = el("div", "pl-right");
+        const state = el("span", "pl-state" + (p.public ? " on" : ""),
+                         NS.t(p.public ? "pl.public" : "pl.private"));
+        right.appendChild(state);
+        right.appendChild(switchFor(p, async (cb) => {
+          cb.disabled = true;
+          try {
+            await save(p, { public: cb.checked });
+          } catch (ex) {
+            cb.checked = !cb.checked;
+            showError(ex.message);
+          }
+          cb.disabled = false;
+        }));
+        right.appendChild(el("span", "pl-chevron", "›"));
+
+        r.appendChild(cover);
+        r.appendChild(meta);
+        r.appendChild(right);
+        const toggle = () => { openId = openId === p.id ? null : p.id; render(); };
+        r.addEventListener("click", toggle);
+        r.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+        });
+        return r;
+      }
+
+      function editor(p) {
+        const ed = el("div", "pl-editor");
+
+        const name = el("input");
+        name.type = "text";
+        name.value = p.name;
+        const comment = el("textarea");
+        comment.rows = 2;
+        comment.value = p.comment;
+        const owner = el("select");
+        users.forEach((u) => {
+          const o = el("option", "", u.userName);
+          o.value = u.id;
+          owner.appendChild(o);
+        });
+        if (!users.some((u) => u.id === p.ownerId)) {
+          const o = el("option", "", p.ownerName);
+          o.value = p.ownerId;
+          owner.appendChild(o);
+        }
+        owner.value = p.ownerId;
+
+        const field = (key, input) => {
+          const f = el("div", "field");
+          f.appendChild(el("label", "", NS.t(key)));
+          f.appendChild(input);
+          return f;
+        };
+        ed.appendChild(field("pl.name", name));
+        ed.appendChild(field("pl.comment", comment));
+        ed.appendChild(field("pl.owner", owner));
+
+        if (p.nightshift) ed.appendChild(el("p", "hint", NS.t("pl.hint.nightshift")));
+        else if (p.file) ed.appendChild(el("p", "hint", fill("pl.hint.file", { file: p.file })));
+
+        const msg = el("p", "ok-msg");
+        msg.style.display = "none";
+        const actions = el("div", "pl-actions");
+        const saveBtn = el("button", "primary", NS.t("pl.save"));
+        const delBtn = el("button", "ghost danger", NS.t("pl.delete"));
+        actions.appendChild(saveBtn);
+        actions.appendChild(el("span", "spacer"));
+        actions.appendChild(delBtn);
+        ed.appendChild(actions);
+        ed.appendChild(msg);
+
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          showError("");
+          try {
+            const changed = await save(p, {
+              name: name.value, comment: comment.value, ownerId: owner.value });
+            openId = p.id;
+            render();
+            flash(changed.length ? NS.t("pl.saved") : NS.t("pl.unchanged"));
+          } catch (ex) {
+            saveBtn.disabled = false;
+            showError(ex.message);
+          }
+        });
+
+        delBtn.addEventListener("click", () => {
+          if (ed.querySelector(".pl-confirm")) return;
+          ed.appendChild(confirmDelete(p));
+        });
+        return ed;
+      }
+
+      function confirmDelete(p) {
+        const box = el("div", "pl-confirm");
+        box.appendChild(el("b", "", fill("pl.delete.confirm", { name: p.name })));
+        if (p.nightshift) {
+          box.appendChild(el("p", "hint", NS.t("pl.delete.synced")));
+          const ok = el("button", "ghost", NS.t("pl.cancel"));
+          ok.addEventListener("click", () => box.remove());
+          box.appendChild(ok);
+          return box;
+        }
+        let fileCb = null;
+        if (p.file) {
+          const lab = el("label", "check");
+          fileCb = el("input");
+          fileCb.type = "checkbox";
+          fileCb.checked = true;
+          lab.appendChild(fileCb);
+          lab.appendChild(el("span", "", fill("pl.delete.file", { file: p.file })));
+          box.appendChild(lab);
+        }
+        const actions = el("div", "pl-actions");
+        const yes = el("button", "primary danger", NS.t("pl.delete"));
+        const no = el("button", "ghost", NS.t("pl.cancel"));
+        actions.appendChild(yes);
+        actions.appendChild(no);
+        box.appendChild(actions);
+        no.addEventListener("click", () => box.remove());
+        yes.addEventListener("click", async () => {
+          yes.disabled = true;
+          showError("");
+          try {
+            const res = await NS.api(`/api/nd-playlists/${encodeURIComponent(p.id)}`, {
+              method: "DELETE", body: { removeFile: !!(fileCb && fileCb.checked) } });
+            playlists = playlists.filter((x) => x.id !== p.id);
+            openId = null;
+            render();
+            if (res.error) showError(res.error);
+            else flash(NS.t("pl.deleted"));
+          } catch (ex) {
+            yes.disabled = false;
+            showError(ex.message);
+          }
+        });
+        return box;
+      }
+
+      let flashTimer = null;
+      function flash(text) {
+        let t = document.getElementById("pl-toast");
+        if (!t) {
+          t = el("div", "pl-toast");
+          t.id = "pl-toast";
+          document.body.appendChild(t);
+        }
+        t.textContent = "✓ " + text;
+        t.classList.add("show");
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => t.classList.remove("show"), 2200);
+      }
+
+      async function save(p, body) {
+        const res = await NS.api(`/api/nd-playlists/${encodeURIComponent(p.id)}`,
+                                 { method: "PATCH", body });
+        const i = playlists.findIndex((x) => x.id === p.id);
+        if (i >= 0) playlists[i] = res.playlist;
+        if (body.public !== undefined && Object.keys(body).length === 1) {
+          render();
+          flash(NS.t(res.playlist.public ? "pl.nowPublic" : "pl.nowPrivate"));
+        }
+        return res.changed || [];
+      }
+
+      async function load() {
+        showError("");
+        list.innerHTML = '<p class="hint">…</p>';
+        try {
+          const data = await NS.api("/api/nd-playlists");
+          playlists = data.playlists || [];
+          users = data.users || [];
+          fillOwnerFilter();
+          render();
+        } catch (ex) {
+          list.innerHTML = "";
+          showError(ex.message);
+        }
+      }
+
+      search.addEventListener("input", render);
+      ownerSel.addEventListener("change", render);
+      vis.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        visFilter = b.dataset.v;
+        vis.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        render();
+      });
+      document.addEventListener("ns:lang", () => { fillOwnerFilter(); render(); });
+      load();
+    });
+  </script>
+</body>
+</html>

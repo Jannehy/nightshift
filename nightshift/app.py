@@ -168,6 +168,13 @@ def create_app() -> Flask:
     def sync_page():
         return render_template("sync.html")
 
+    @app.route("/playlists")
+    @auth.login_required
+    def playlists_page():
+        if not auth.is_admin():
+            return redirect("/")
+        return render_template("playlists.html", active="playlists")
+
     # ------------------------------------------------------------------
     # Downloads
     # ------------------------------------------------------------------
@@ -387,6 +394,178 @@ def create_app() -> Flask:
                 return jsonify({"error": "Administrators only"}), 403
         removed = syncreg.remove_item(url, filename)
         return jsonify({"removed": removed})
+
+    # ------------------------------------------------------------------
+    # Playlist management (admin only): every playlist in Navidrome
+    # ------------------------------------------------------------------
+    # Navidrome's own web UI holds an edit back for a few seconds so it can
+    # be undone, and on iOS it often never sends it at all. This page talks to
+    # the same API, but every change goes out the moment it is made.
+
+    def _sync_item_for(path: str | None) -> dict | None:
+        """The Nightshift sync entry behind a playlist file, if there is one."""
+        if not path:
+            return None
+        for item in syncreg.all_sync_items():
+            if syncreg.file_path_of(item.get("url") or "",
+                                    item.get("file") or "") == path:
+                return item
+        return None
+
+    def _playlist_row(pl: dict, synced_paths: set[str]) -> dict:
+        return {
+            "id": pl.get("id"),
+            "name": pl.get("name") or "",
+            "comment": pl.get("comment") or "",
+            "ownerId": pl.get("ownerId") or "",
+            "ownerName": pl.get("ownerName") or "",
+            "public": bool(pl.get("public")),
+            "autoImport": bool(pl.get("sync")),
+            "file": os.path.basename(pl.get("path") or ""),
+            "smart": bool(pl.get("rules")),
+            "nightshift": (pl.get("path") or "") in synced_paths,
+            "songCount": pl.get("songCount") or 0,
+            "duration": pl.get("duration") or 0,
+            "updatedAt": pl.get("updatedAt") or "",
+        }
+
+    def _synced_paths() -> set[str]:
+        paths = set()
+        for item in syncreg.all_sync_items():
+            path = syncreg.file_path_of(item.get("url") or "",
+                                        item.get("file") or "")
+            if path:
+                paths.add(path)
+        return paths
+
+    @app.route("/api/nd-playlists", methods=["GET"])
+    @auth.admin_required
+    def nd_playlists():
+        if not navidrome.enabled():
+            return jsonify({"error": "Navidrome integration is not configured"}), 400
+        try:
+            token = navidrome.login()
+            playlists = navidrome.list_playlists(token)
+            users = navidrome.list_users(token)
+        except Exception as e:
+            return jsonify({"error": f"Navidrome request failed: {e}"}), 502
+        synced = _synced_paths()
+        rows = [_playlist_row(pl, synced) for pl in playlists]
+        rows.sort(key=lambda r: r["name"].casefold())
+        return jsonify({"playlists": rows,
+                        "users": [{"id": u["id"], "userName": u["userName"]}
+                                  for u in users]})
+
+    @app.route("/api/nd-playlists/<pid>", methods=["PATCH"])
+    @auth.admin_required
+    def nd_playlist_update(pid):
+        data = request.json or {}
+        try:
+            token = navidrome.login()
+            pl = navidrome.get_playlist(token, pid)
+        except Exception as e:
+            return jsonify({"error": f"Navidrome request failed: {e}"}), 502
+
+        fields = {}
+        if "name" in data:
+            name = (data.get("name") or "").strip()
+            if not name:
+                return jsonify({"error": "The name must not be empty"}), 400
+            if name != pl.get("name"):
+                fields["name"] = name
+        if "comment" in data:
+            comment = (data.get("comment") or "").strip()
+            if comment != (pl.get("comment") or ""):
+                fields["comment"] = comment
+        owner_name = None
+        if "ownerId" in data and data.get("ownerId") != pl.get("ownerId"):
+            users = {u["id"]: u["userName"] for u in navidrome.list_users(token)}
+            if data.get("ownerId") not in users:
+                return jsonify({"error": "Unknown owner"}), 400
+            fields["ownerId"] = data["ownerId"]
+            owner_name = users[data["ownerId"]]
+        if "public" in data and bool(data["public"]) != bool(pl.get("public")):
+            fields["public"] = bool(data["public"])
+
+        if fields:
+            try:
+                navidrome.update_playlist(token, pid, fields)
+                pl = navidrome.get_playlist(token, pid)
+            except Exception as e:
+                return jsonify({"error": f"Navidrome refused the change: {e}"}), 502
+
+            # A playlist Nightshift keeps in sync has a second home in the
+            # sync registry. The nightly writes the name back from there, so
+            # a rename made only in Navidrome would not last.
+            item = _sync_item_for(pl.get("path"))
+            if item:
+                url, filename = item.get("url") or "", item.get("file") or ""
+                if "name" in fields:
+                    syncreg.set_display_name(url, filename, fields["name"])
+                    _ensure_playlist_directive(pl["path"], fields["name"],
+                                               replace=True)
+                if "ownerId" in fields or "public" in fields:
+                    owner = item.get("owner")
+                    if owner_name:
+                        # The registry speaks Nightshift accounts; someone
+                        # without one keeps their Navidrome name.
+                        owner = next((u["username"] for u in auth.list_users()
+                                      if u["username"].lower() == owner_name.lower()),
+                                     owner_name)
+                    syncreg.set_meta(url, filename, owner, bool(pl.get("public")))
+
+        return jsonify({"ok": True, "changed": sorted(fields),
+                        "playlist": _playlist_row(pl, _synced_paths())})
+
+    @app.route("/api/nd-playlists/<pid>", methods=["DELETE"])
+    @auth.admin_required
+    def nd_playlist_delete(pid):
+        data = request.json or {}
+        try:
+            token = navidrome.login()
+            pl = navidrome.get_playlist(token, pid)
+        except Exception as e:
+            return jsonify({"error": f"Navidrome request failed: {e}"}), 502
+        path = pl.get("path") or ""
+        if _sync_item_for(path):
+            return jsonify({"error": "Nightshift keeps this playlist in sync. "
+                                     "Remove it on the Sync page first, otherwise "
+                                     "the nightly run creates it again."}), 409
+        try:
+            navidrome.delete_playlist(token, pid)
+        except Exception as e:
+            return jsonify({"error": f"Navidrome refused to delete: {e}"}), 502
+
+        # As long as the file is there, the next scan imports it again. It is
+        # moved aside rather than deleted, into a folder Navidrome skips.
+        moved = None
+        root = cfg.library.music_root.rstrip("/")
+        if data.get("removeFile") and path.startswith(root + "/") and os.path.isfile(path):
+            bin_dir = Path(root) / ".geloeschte-playlists"
+            bin_dir.mkdir(exist_ok=True)
+            (bin_dir / ".ndignore").touch()
+            target = bin_dir / f"{time.strftime('%Y%m%d-%H%M%S')} {os.path.basename(path)}"
+            try:
+                os.replace(path, target)
+                moved = str(target)
+            except OSError as e:
+                return jsonify({"ok": True, "moved": None,
+                                "error": f"Deleted in Navidrome, but the file "
+                                         f"could not be moved: {e}"}), 200
+        return jsonify({"ok": True, "moved": moved})
+
+    @app.route("/api/nd-playlists/<pid>/cover")
+    @auth.admin_required
+    def nd_playlist_cover(pid):
+        try:
+            data, ctype = navidrome.playlist_cover(pid, size=160)
+        except Exception:
+            return Response(status=404)
+        resp = Response(data, mimetype=ctype)
+        # The URL carries the playlist's updatedAt, so a changed cover
+        # arrives under a new address.
+        resp.headers["Cache-Control"] = "private, max-age=86400"
+        return resp
 
     # ------------------------------------------------------------------
     # User management (admin only)

@@ -7,8 +7,11 @@ name" in some versions – hence the client-side filtering.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import secrets
 import time
+import urllib.parse
 import urllib.request
 
 from .config import cfg
@@ -116,6 +119,42 @@ def playlist_ownership() -> tuple[dict[str, str], set[str]] | None:
     except Exception:
         return None
     return owners, admins
+
+
+def get_playlist(token: str, playlist_id: str) -> dict:
+    return _req("GET", f"/api/playlist/{playlist_id}", token=token)
+
+
+def update_playlist(token: str, playlist_id: str, fields: dict) -> dict:
+    """Sends only the fields that change.
+
+    Navidrome treats the fields present in the body as the ones to update, so
+    a partial body leaves everything else alone - sending the whole record
+    would also rewrite fields nobody touched.
+    """
+    return _req("PUT", f"/api/playlist/{playlist_id}", token=token, data=fields)
+
+
+def delete_playlist(token: str, playlist_id: str):
+    return _req("DELETE", f"/api/playlist/{playlist_id}", token=token)
+
+
+def playlist_cover(playlist_id: str, size: int = 160) -> tuple[bytes, str]:
+    """A playlist's cover through the Subsonic API.
+
+    The native API has no cover endpoint of its own; the web UI uses this one
+    too. Token auth keeps the password itself off the wire.
+    """
+    salt = secrets.token_hex(6)
+    query = urllib.parse.urlencode({
+        "u": cfg.navidrome.username,
+        "t": hashlib.md5((cfg.navidrome.password + salt).encode()).hexdigest(),
+        "s": salt, "v": "1.16.1", "c": "nightshift",
+        "id": f"pl-{playlist_id}", "size": str(int(size)),
+    })
+    url = cfg.navidrome.url.rstrip("/") + "/rest/getCoverArt?" + query
+    with urllib.request.urlopen(url, timeout=15) as r:
+        return r.read(), r.headers.get("Content-Type", "image/jpeg")
 
 
 def set_public(token: str, playlist_id: str, public: bool = True):
