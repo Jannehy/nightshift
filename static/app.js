@@ -99,7 +99,8 @@ NS.watchDiscoverRun = function (root) {
     if (r.stalled) {
       parts.unshift(tr("run.stalled", { p: r.done_packages, total: r.packages }));
     } else if (!r.finished) {
-      const p = r.current || Math.min(r.done_packages + 1, r.packages);
+      // One package at a time: the running one follows the finished ones.
+      const p = Math.min(r.done_packages + 1, r.packages);
       parts.unshift(tr("run.package", { p, total: r.packages }));
       const times = r.package_times || [];
       if (times.length) {
