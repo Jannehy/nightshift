@@ -213,5 +213,6 @@
   "disc.k.rotation": "Heavy rotation",
   "disc.k.rotation.d": "Your top songs of the last 30 days",
   "disc.usage": "Claude costs this month: ${usd}",
-  "disc.noai": "Claude is not set up yet (ai.enabled and an API key in config.yaml)."
+  "disc.noai": "Claude is not set up yet (ai.enabled and an API key in config.yaml).",
+  "disc.expand.done": "Done: {n} suggestions"
 }

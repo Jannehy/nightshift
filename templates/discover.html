@@ -26,9 +26,17 @@
     .kind b { display: block; font-size: 0.88rem; margin-bottom: 0.15rem; }
     .kind span { font-size: 0.74rem; color: var(--ink-faint); }
     .kind.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-    .pl-item { display: flex; gap: 0.8rem; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+    .pl-item { display: flex; flex-wrap: wrap; gap: 0.6rem 0.8rem; align-items: center; padding: 0.85rem 0; border-bottom: 1px solid var(--line); }
+    .pl-item .controls { display: flex; gap: 0.5rem; align-items: center; margin-left: auto; }
     .pl-item:last-child { border-bottom: 0; }
-    .pl-item .meta { flex: 1; min-width: 0; }
+    .pl-item .meta { flex: 1 1 16rem; min-width: 0; }
+    .pl-item .note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .actions button.primary { padding: 0.75rem 1.4rem; }
+    @media (max-width: 560px) {
+      .actions button.primary { width: 100%; }
+      .pl-item .controls { width: 100%; margin-left: 0; }
+      .pl-item .controls select { flex: 1; }
+    }
     .pl-item .meta small { display: block; color: var(--ink-faint); font-size: 0.76rem; margin-top: 0.15rem; }
     .pl-item select { width: auto; padding: 0.35rem 0.5rem; font-size: 0.8rem; }
     .log-lines { font-family: "JetBrains Mono", monospace; font-size: 0.75rem; color: var(--ink-dim); margin-top: 0.6rem; max-height: 9rem; overflow-y: auto; }
@@ -63,15 +71,21 @@
       </div>
       <div class="split" id="split"></div>
       <div class="actions">
-        <button id="expand-btn" data-i18n="disc.expand.go">Vorschläge suchen</button>
-        <span class="hint" id="expand-status"></span>
+        <button id="expand-btn" class="primary" data-i18n="disc.expand.go">Vorschläge suchen</button>
+      </div>
+      <div class="progress-wrap" id="expand-progress" style="margin-top:1rem">
+        <div class="progress-head">
+          <span id="expand-status">…</span>
+          <span class="progress-pct" id="expand-pct">0%</span>
+        </div>
+        <div class="bar"><i id="expand-bar"></i></div>
       </div>
       <div class="log-lines" id="expand-log"></div>
       <div id="preview" style="display:none; margin-top:1rem">
         <p class="hint" id="preview-head"></p>
         <div class="picks" id="picks"></div>
         <div class="actions">
-          <button id="confirm-btn" data-i18n="disc.expand.load">Alle laden</button>
+          <button id="confirm-btn" class="primary" data-i18n="disc.expand.load">Alle laden</button>
           <span class="hint" id="confirm-status"></span>
         </div>
       </div>
@@ -104,7 +118,7 @@
           </div>
         </div>
         <div class="actions">
-          <button id="pl-create" data-i18n="disc.pl.create">Playlist erstellen</button>
+          <button id="pl-create" class="primary" data-i18n="disc.pl.create">Playlist erstellen</button>
           <span class="hint" id="pl-status"></span>
         </div>
       </div>
@@ -193,8 +207,25 @@
         $("expand-log").textContent = "";
         (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", l)); });
         $("expand-btn").disabled = !!s.running;
-        if (s.running) { $("expand-status").textContent = NS.t("disc.expand.running"); poll = setTimeout(watchExpand, 2500); return; }
-        $("expand-status").textContent = s.error ? "⚠ " + s.error : "";
+        const wrap = $("expand-progress");
+        const pct = Math.round((s.progress || 0) * 100);
+        if (s.running) {
+          wrap.className = "progress-wrap active";
+          $("expand-status").textContent = NS.t("disc.expand.running");
+          $("expand-pct").textContent = pct + "%";
+          $("expand-bar").style.width = pct + "%";
+          poll = setTimeout(watchExpand, 2500); return;
+        }
+        if (s.error) {
+          wrap.className = "progress-wrap active err";
+          $("expand-status").textContent = "⚠ " + s.error;
+        } else if (s.picks && s.picks.length) {
+          wrap.className = "progress-wrap active done";
+          $("expand-status").textContent = T("disc.expand.done", { n: s.picks.length });
+          $("expand-pct").textContent = "100%"; $("expand-bar").style.width = "100%";
+        } else {
+          wrap.className = "progress-wrap";
+        }
         if (s.picks && s.picks.length) showPicks(s);
       }
 
@@ -272,8 +303,10 @@
           const meta = el("div", "meta");
           meta.appendChild(el("b", "", p.last_title || p.title || NS.t("disc.k." + p.kind)));
           const when = p.last_run ? new Date(p.last_run * 1000).toLocaleString() : NS.t("disc.pl.pending");
-          meta.appendChild(el("small", "", p.last_error ? "⚠ " + p.last_error
-            : (p.last_count ? T("disc.pl.info", { n: p.last_count, when }) : when) + (p.last_note ? " · " + p.last_note : "")));
+          const info = el("small", "", p.last_error ? "⚠ " + p.last_error
+            : (p.last_count ? T("disc.pl.info", { n: p.last_count, when }) : when));
+          meta.appendChild(info);
+          if (p.last_note && !p.last_error) meta.appendChild(el("small", "note", p.last_note));
           const sched = el("select");
           ["once", "weekly", "monthly"].forEach((v) => { const o = el("option", "", NS.t("disc.sched." + v)); o.value = v; o.selected = p.schedule === v; sched.appendChild(o); });
           sched.addEventListener("change", () => NS.api("/api/discover/playlists/" + p.id, { method: "PATCH", body: { schedule: sched.value } }));
@@ -281,7 +314,7 @@
           run.addEventListener("click", async () => {
             run.disabled = true;
             const r = await NS.api("/api/discover/playlists/" + p.id + "/run", { method: "POST", body: {} });
-            followJob(r.job_id, meta.lastChild, loadPlaylists);
+            followJob(r.job_id, info, loadPlaylists);
           });
           const del = el("button", "ghost", "✕"); del.style.padding = "0.35rem 0.6rem";
           del.addEventListener("click", async () => {
@@ -289,7 +322,9 @@
             await NS.api("/api/discover/playlists/" + p.id, { method: "DELETE" });
             loadPlaylists();
           });
-          row.appendChild(meta); row.appendChild(sched); row.appendChild(run); row.appendChild(del);
+          const controls = el("div", "controls");
+          controls.appendChild(sched); controls.appendChild(run); controls.appendChild(del);
+          row.appendChild(meta); row.appendChild(controls);
           box.appendChild(row);
         });
       }

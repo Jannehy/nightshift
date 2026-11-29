@@ -350,13 +350,18 @@ def start_expand(user: str, count: int, families: list[str] | None = None) -> bo
     return True
 
 
+def _progress(frac: float):
+    with _expand_lock:
+        _expand["progress"] = round(min(max(frac, 0.0), 1.0), 3)
+
+
 def _say(msg: str):
     with _expand_lock:
         _expand.setdefault("log", []).append(msg)
 
 
 def propose(user: str, count: int, families: list[str] | None = None,
-            say=lambda m: None) -> list[dict]:
+            say=lambda m: None, progress=lambda frac: None) -> list[dict]:
     """New songs for `user`: `count` of them, split by the listening profile."""
     songs = library(user)
     prof = profile(songs)
@@ -368,12 +373,15 @@ def propose(user: str, count: int, families: list[str] | None = None,
     known |= set(_read_json(HISTORY_FILE, {}).get("proposed", []))
 
     picks: list[dict] = []
-    for fam, want in split.items():
+    total = len(split) or 1
+    progress(0.02)
+    for step, (fam, want) in enumerate(split.items()):
         fam_prof = next(p for p in prof if p["family"] == fam)
         lib_artists = Counter(first_artist(s["artist"]) for s in songs.values() if s["fam"] == fam)
         seeds = fam_prof["artists"] + [a for a, _ in lib_artists.most_common(60)
                                       if a not in fam_prof["artists"]]
         pool = candidates_for(fam, seeds, want, known, progress=say)
+        progress((step + 0.6) / total)
         if not pool:
             say(f"{fam}: keine Kandidaten gefunden")
             continue
@@ -398,13 +406,14 @@ def propose(user: str, count: int, families: list[str] | None = None,
         say(f"{fam}: {len(chosen)} von {len(pool)} Kandidaten gewählt")
         picks += chosen
         known |= {track_key(c["artist"], c["title"]) for c in chosen}
+        progress((step + 1) / total)
     return picks
 
 
 def _run_expand(user, count, families):
     try:
         before = usage_this_month()
-        picks = propose(user, count, families, say=_say)
+        picks = propose(user, count, families, say=_say, progress=_progress)
         with _expand_lock:
             _expand.update(picks=picks, cost=round(usage_this_month() - before, 3))
         _say(f"Fertig: {len(picks)} Vorschläge")

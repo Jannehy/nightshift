@@ -213,5 +213,6 @@
   "disc.k.rotation": "Dauerschleife",
   "disc.k.rotation.d": "Deine Top-Songs der letzten 30 Tage",
   "disc.usage": "Claude-Kosten diesen Monat: {usd} $",
-  "disc.noai": "Claude ist noch nicht eingerichtet (ai.enabled und API-Schlüssel in der config.yaml)."
+  "disc.noai": "Claude ist noch nicht eingerichtet (ai.enabled und API-Schlüssel in der config.yaml).",
+  "disc.expand.done": "Fertig: {n} Vorschläge"
 }
