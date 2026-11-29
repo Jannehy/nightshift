@@ -235,7 +235,8 @@ def _dz(path: str, **params) -> dict:
                 time.sleep(wait)
             _dz_last[0] = time.time()
         try:
-            with urllib.request.urlopen(url, timeout=15) as r:
+            # Deezer now and then lets a request hang; a quick retry beats waiting.
+            with urllib.request.urlopen(url, timeout=5) as r:
                 data = json.load(r)
         except Exception:
             time.sleep(1 + attempt)
@@ -513,30 +514,91 @@ def _song_dict(hit: dict, deezer_id) -> dict:
     )
 
 
+def _deezer_song(deezer_id) -> dict | None:
+    """A spotDL save-file entry straight from Deezer, without asking Spotify.
+
+    The free Spotify client throttles every request to several seconds - a
+    search took up to 15 s under load - and the picks come from Deezer
+    anyway. spotDL only needs the metadata to find the audio on YouTube Music
+    and to tag the file; the link is just written into the tags.
+    """
+    t = _dz(f"/track/{deezer_id}")
+    if not t.get("title") or not t.get("duration"):
+        return None
+    alb = _dz(f"/album/{t['album']['id']}") if t.get("album", {}).get("id") else {}
+    artists = [c["name"] for c in t.get("contributors") or [] if c.get("name")] \
+        or [t["artist"]["name"]]
+    date = t.get("release_date") or alb.get("release_date") or ""
+    if date.startswith("0000"):
+        date = ""
+    album_artist = (alb.get("artist") or {}).get("name") or artists[0]
+    return dict(
+        name=t["title"],
+        artists=artists,
+        artist=artists[0],
+        artist_id=str((t.get("artist") or {}).get("id") or ""),
+        album_id=str(t["album"].get("id") or ""),
+        album_name=t["album"].get("title") or alb.get("title") or t["title"],
+        album_artist=album_artist,
+        album_type=alb.get("record_type"),
+        copyright_text=None,
+        genres=[],
+        disc_number=t.get("disk_number") or 1,
+        disc_count=1,
+        duration=int(t["duration"]),
+        year=int(date[:4]) if date[:4].isdigit() else 0,
+        date=date,
+        track_number=t.get("track_position") or 1,
+        tracks_count=alb.get("nb_tracks") or 1,
+        isrc=t.get("isrc") or None,
+        song_id=str(t["id"]),
+        explicit=bool(t.get("explicit_lyrics")),
+        publisher=alb.get("label") or "",
+        url=t.get("link") or f"https://www.deezer.com/track/{t['id']}",
+        cover_url=t["album"].get("cover_xl") or alb.get("cover_xl"),
+        popularity=None,
+    )
+
+
 def spotify_songs(picks: list[dict], say=lambda m: None) -> list[dict]:
-    """spotDL entries for the picks; what Spotify does not have is left out."""
-    from .spotify import _spotify_client
-    sp = _spotify_client()
-    songs = []
+    """spotDL entries for the picks: from Deezer, Spotify only as a fallback."""
+    songs, sp = [], None
     for i, c in enumerate(picks):
-        q = f'track:"{c["title"]}" artist:"{first_artist(c["artist"])}"'
-        try:
-            items = sp.search(q, type="track", limit=5)["tracks"]["items"]
-        except Exception:
-            items = []
-        want = track_key(c["artist"], c["title"])
-        hit = next((t for t in items
-                    if track_key(t["artists"][0]["name"], t["name"]) == want), None)
-        hit = hit or next((t for t in items if _simplify(t["artists"][0]["name"])
-                           == _simplify(first_artist(c["artist"]))), None)
-        if hit:
+        song = None
+        if c.get("deezer"):
             try:
-                songs.append(_song_dict(hit, c.get("deezer")))
+                song = _deezer_song(c["deezer"])
             except Exception:
-                pass
+                song = None
+        if song is None:
+            if sp is None:
+                from .spotify import _spotify_client
+                sp = _spotify_client()
+            song = _spotify_song(sp, c)
+        if song:
+            songs.append(song)
         if i % 50 == 49:
-            say(f"Spotify: {i + 1}/{len(picks)} gesucht, {len(songs)} gefunden")
+            say(f"{i + 1}/{len(picks)} nachgeschlagen, {len(songs)} gefunden")
     return songs
+
+
+def _spotify_song(sp, c: dict) -> dict | None:
+    q = f'track:"{c["title"]}" artist:"{first_artist(c["artist"])}"'
+    try:
+        items = sp.search(q, type="track", limit=5)["tracks"]["items"]
+    except Exception:
+        items = []
+    want = track_key(c["artist"], c["title"])
+    hit = next((t for t in items
+                if track_key(t["artists"][0]["name"], t["name"]) == want), None)
+    hit = hit or next((t for t in items if _simplify(t["artists"][0]["name"])
+                       == _simplify(first_artist(c["artist"]))), None)
+    if not hit:
+        return None
+    try:
+        return _song_dict(hit, c.get("deezer"))
+    except Exception:
+        return None
 
 
 def run_download(job_id: str, picks: list[dict], requested_by: str):
