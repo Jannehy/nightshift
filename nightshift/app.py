@@ -612,7 +612,8 @@ def create_app() -> Flask:
     # ------------------------------------------------------------------
     # Config API (admin only)
     # ------------------------------------------------------------------
-    SECRET_KEYS = {("navidrome", "password"), ("notifications", "ntfy_token")}
+    SECRET_KEYS = {("navidrome", "password"), ("notifications", "ntfy_token"),
+                   ("ai", "api_key")}
 
     @app.route("/api/config", methods=["GET"])
     @auth.admin_required

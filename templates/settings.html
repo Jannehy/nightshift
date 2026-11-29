@@ -119,6 +119,16 @@
           ["password", "password", "settings.field.nd_password"],
           ["default_public", "check", "settings.field.nd_default_public"],
         ]],
+        ["ai", "settings.section.ai", [
+          ["enabled", "check", "settings.field.ai_enabled", null, "settings.hint.ai_enabled"],
+          ["api_key", "password", "settings.field.ai_api_key", null, "settings.hint.ai_api_key"],
+          ["model", "select", "settings.field.ai_model",
+           ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], "settings.hint.ai_model"],
+        ]],
+        ["discover", "settings.section.discover", [
+          ["navidrome_db", "text", "settings.field.navidrome_db", null,
+           "settings.hint.navidrome_db"],
+        ]],
       ];
 
       const fid = (s, k) => `cfg-${s}-${k}`;

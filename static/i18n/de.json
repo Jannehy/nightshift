@@ -214,5 +214,15 @@
   "disc.k.rotation.d": "Deine Top-Songs der letzten 30 Tage",
   "disc.usage": "Claude-Kosten diesen Monat: {usd} $",
   "disc.noai": "Claude ist noch nicht eingerichtet (ai.enabled und API-Schlüssel in der config.yaml).",
-  "disc.expand.done": "Fertig: {n} Vorschläge"
+  "disc.expand.done": "Fertig: {n} Vorschläge",
+  "settings.section.ai": "KI (Claude)",
+  "settings.field.ai_enabled": "Claude verwenden",
+  "settings.hint.ai_enabled": "Für fehlende Genres im Nachtlauf und für den Reiter „Entdecken“.",
+  "settings.field.ai_api_key": "Claude-API-Schlüssel",
+  "settings.hint.ai_api_key": "Unter console.anthropic.com anlegen (beginnt mit sk-ant-). Am besten mit eigenem Ausgabenlimit.",
+  "settings.field.ai_model": "Modell",
+  "settings.hint.ai_model": "Opus wählt am besten aus, Sonnet kostet etwa die Hälfte, Haiku einen Bruchteil.",
+  "settings.section.discover": "Entdecken",
+  "settings.field.navidrome_db": "Navidrome-Datenbank",
+  "settings.hint.navidrome_db": "Pfad zu navidrome.db im Container. Den Navidrome-Datenordner dafür nur lesend einhängen, z. B. /pfad/zu/navidrome/data:/navidrome:ro."
 }
