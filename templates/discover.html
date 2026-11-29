@@ -148,9 +148,27 @@
       function err(msg) { $("top-error").textContent = msg || ""; $("top-error").style.display = msg ? "block" : "none"; }
       const q = () => (user ? "?user=" + encodeURIComponent(user) : "");
 
+      // The last profile is kept in the browser and drawn at once; the fresh
+      // one replaces it a moment later. Without it the page opened empty and
+      // everything below jumped down when the profile arrived.
+      const cacheKey = () => "ns-disc-profile:" + (user || "");
+      let shown = null;
       async function loadProfile() {
+        const key = cacheKey();
+        let cached = null;
+        try { cached = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { /* ignore */ }
+        if (cached) showProfile(cached);
         try {
           const d = await NS.api("/api/discover/profile" + q());
+          const fresh = JSON.stringify(d);
+          try { localStorage.setItem(key, fresh); } catch (e) { /* full */ }
+          if (!cached || JSON.stringify(cached) !== fresh) showProfile(d);
+        } catch (e) { err(e.message); }
+      }
+
+      function showProfile(d) {
+        shown = d;
+        {
           user = d.user;
           if (d.users.length > 1) {
             $("user-card").style.display = "";
@@ -176,7 +194,7 @@
           prof.filter((p) => p.family !== "Sonstige").forEach((p) => { const o = el("option", "", p.family); o.value = p.family; gs.appendChild(o); });
           renderSplit();
           loadPlaylists();
-        } catch (e) { err(e.message); }
+        }
       }
 
       function renderSplit() {
@@ -336,7 +354,7 @@
         });
       }
 
-      document.addEventListener("ns:lang", () => { renderSplit(); loadPlaylists(); watchExpand(); });
+      document.addEventListener("ns:lang", () => { if (shown) showProfile(shown); else renderSplit(); watchExpand(); });
       loadProfile();
       watchExpand();
     });
