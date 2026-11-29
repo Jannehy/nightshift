@@ -173,7 +173,7 @@ def create_app() -> Flask:
     def playlists_page():
         if not auth.is_admin():
             return redirect("/")
-        return render_template("playlists.html", active="playlists")
+        return render_template("playlists.html")
 
     # ------------------------------------------------------------------
     # Downloads
@@ -765,7 +765,7 @@ def create_app() -> Flask:
     @app.route("/discover")
     @auth.login_required
     def discover_page():
-        return render_template("discover.html", active="discover")
+        return render_template("discover.html")
 
     @app.route("/api/discover/profile")
     @auth.login_required
