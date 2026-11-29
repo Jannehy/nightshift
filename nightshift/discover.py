@@ -43,6 +43,8 @@ STATE_DIR = Path("/config/discover")
 PLAYLISTS_FILE = STATE_DIR / "playlists.json"
 HISTORY_FILE = STATE_DIR / "history.json"
 USAGE_FILE = STATE_DIR / "usage.jsonl"
+# The open preview survives a restart: a 2000-song search costs a euro.
+PREVIEW_FILE = STATE_DIR / "preview.json"
 
 # Genre families: keyword (lower case) -> family. First match wins, so the
 # specific ones come before the broad "electronic".
@@ -336,7 +338,25 @@ _expand_lock = threading.Lock()
 
 def expand_state() -> dict:
     with _expand_lock:
+        if not _expand.get("running") and not _expand.get("picks") and not _expand.get("loaded"):
+            saved = _read_json(PREVIEW_FILE, {})
+            _expand.update(saved, loaded=True)
         return dict(_expand)
+
+
+def _save_preview() -> None:
+    keep = {k: _expand.get(k) for k in ("user", "count", "picks", "cost", "log", "queued")}
+    _write_json(PREVIEW_FILE, keep)
+
+
+def confirm() -> list[dict]:
+    """Takes the preview out of the state, so it can be sent off only once."""
+    with _expand_lock:
+        picks = _expand.get("picks") or []
+        _expand["picks"] = []
+        _expand["queued"] = len(picks)
+        _save_preview()
+    return picks
 
 
 def start_expand(user: str, count: int, families: list[str] | None = None) -> bool:
@@ -345,7 +365,8 @@ def start_expand(user: str, count: int, families: list[str] | None = None) -> bo
             return False
         _expand.clear()
         _expand.update(running=True, user=user, count=count, log=[], picks=[],
-                       started=int(time.time()), error=None, cost=0.0)
+                       started=int(time.time()), error=None, cost=0.0, queued=0,
+                       progress=0.0, loaded=True)
     threading.Thread(target=_run_expand, args=(user, count, families), daemon=True).start()
     return True
 
@@ -416,6 +437,7 @@ def _run_expand(user, count, families):
         picks = propose(user, count, families, say=_say, progress=_progress)
         with _expand_lock:
             _expand.update(picks=picks, cost=round(usage_this_month() - before, 3))
+            _save_preview()
         _say(f"Fertig: {len(picks)} Vorschläge")
     except Exception as e:
         with _expand_lock:
@@ -429,6 +451,7 @@ def drop_pick(index: int) -> None:
     with _expand_lock:
         if 0 <= index < len(_expand.get("picks", [])):
             _expand["picks"].pop(index)
+            _save_preview()
 
 
 def remember(picks: list[dict]) -> None:
@@ -463,22 +486,35 @@ def spotify_urls(picks: list[dict], say=lambda m: None) -> list[str]:
 
 
 def run_download(job_id: str, picks: list[dict], requested_by: str):
-    """Serial-queue task: resolve on Spotify, then queue spotDL in chunks."""
+    """Serial-queue task: one queue entry per 40 songs.
+
+    Each entry looks its songs up on Spotify and downloads them right away.
+    Looking all of them up first kept a 2000-song run busy for over an hour
+    before the first download started - at about 30 lookups a minute.
+    """
     from .jobs import emit, enqueue, jobs, new_job
-    from .spotify import run_spotify_download
     q = jobs.get(job_id)
-    say = (lambda m: emit(q, "log", line=m)) if q else (lambda m: None)
     remember(picks)
-    urls = spotify_urls(picks, say)
-    say(f"{len(urls)} von {len(picks)} Songs bei Spotify gefunden")
-    chunks = [urls[i:i + 40] for i in range(0, len(urls), 40)]
+    chunks = [picks[i:i + 40] for i in range(0, len(picks), 40)]
     for n, chunk in enumerate(chunks, 1):
         jid, _ = new_job()
-        enqueue(jid, run_spotify_download, " ".join(chunk), None, False,
-                requested_by, True, label=f"Entdecken {n}/{len(chunks)}")
+        enqueue(jid, run_chunk, chunk, requested_by,
+                label=f"Entdecken {n}/{len(chunks)}")
     if q:
-        emit(q, "done", message=f"{len(urls)} Songs in {len(chunks)} Aufträgen eingereiht",
+        emit(q, "done", message=f"{len(picks)} Songs in {len(chunks)} Aufträgen eingereiht",
              progress=100)
+
+
+def run_chunk(job_id: str, chunk: list[dict], requested_by: str):
+    from .jobs import emit, jobs
+    from .spotify import run_spotify_download
+    urls = spotify_urls(chunk)
+    if not urls:
+        q = jobs.get(job_id)
+        if q:
+            emit(q, "error", message="Keiner der Songs wurde bei Spotify gefunden")
+        return
+    run_spotify_download(job_id, " ".join(urls), None, False, requested_by, True)
 
 
 # ---------------------------------------------------------------- playlists

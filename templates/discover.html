@@ -227,6 +227,14 @@
           wrap.className = "progress-wrap";
         }
         if (s.picks && s.picks.length) showPicks(s);
+        else {
+          $("preview").style.display = "none";
+          if (s.queued) {
+            wrap.className = "progress-wrap active done";
+            $("expand-status").textContent = T("disc.expand.inqueue", { n: s.queued });
+            $("expand-pct").textContent = "✓"; $("expand-bar").style.width = "100%";
+          }
+        }
       }
 
       function showPicks(s) {
@@ -246,8 +254,8 @@
         $("confirm-btn").disabled = true;
         try {
           const r = await NS.api("/api/discover/expand/confirm", { method: "POST", body: {} });
-          $("confirm-status").textContent = T("disc.expand.queued", { n: r.count });
-          followJob(r.job_id, $("confirm-status"));
+          $("confirm-status").textContent = "";
+          watchExpand();
         } catch (e) { $("confirm-status").textContent = "⚠ " + e.message; }
         $("confirm-btn").disabled = false;
       });

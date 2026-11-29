@@ -814,14 +814,16 @@ def create_app() -> Flask:
     @app.route("/api/discover/expand/confirm", methods=["POST"])
     @auth.login_required
     def discover_expand_confirm():
-        state = discover.expand_state()
-        if state.get("running") or not state.get("picks"):
+        if discover.expand_state().get("running"):
+            return jsonify({"error": "Die Suche läuft noch"}), 400
+        picks = discover.confirm()
+        if not picks:
             return jsonify({"error": "Keine Vorschläge zum Laden"}), 400
         job_id, _ = new_job()
-        position = enqueue(job_id, discover.run_download, state["picks"],
+        position = enqueue(job_id, discover.run_download, picks,
                            auth.current_user()["username"], label="Entdecken")
         return jsonify({"job_id": job_id, "position": position,
-                        "count": len(state["picks"])})
+                        "count": len(picks)})
 
     @app.route("/api/discover/playlists", methods=["GET"])
     @auth.login_required

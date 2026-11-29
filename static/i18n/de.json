@@ -224,5 +224,6 @@
   "settings.hint.ai_model": "Opus wählt am besten aus, Sonnet kostet etwa die Hälfte, Haiku einen Bruchteil.",
   "settings.section.discover": "Entdecken",
   "settings.field.navidrome_db": "Navidrome-Datenbank",
-  "settings.hint.navidrome_db": "Pfad zu navidrome.db im Container. Den Navidrome-Datenordner dafür nur lesend einhängen, z. B. /pfad/zu/navidrome/data:/navidrome:ro."
+  "settings.hint.navidrome_db": "Pfad zu navidrome.db im Container. Den Navidrome-Datenordner dafür nur lesend einhängen, z. B. /pfad/zu/navidrome/data:/navidrome:ro.",
+  "disc.expand.inqueue": "{n} Songs sind in der Download-Warteschlange – den Fortschritt siehst du unter „Download“."
 }

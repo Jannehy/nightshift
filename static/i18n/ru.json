@@ -224,5 +224,6 @@
   "settings.hint.ai_model": "Opus chooses best, Sonnet costs about half, Haiku a fraction.",
   "settings.section.discover": "Discover",
   "settings.field.navidrome_db": "Navidrome database",
-  "settings.hint.navidrome_db": "Path to navidrome.db inside the container. Mount Navidrome's data folder read-only for it, e.g. /path/to/navidrome/data:/navidrome:ro."
+  "settings.hint.navidrome_db": "Path to navidrome.db inside the container. Mount Navidrome's data folder read-only for it, e.g. /path/to/navidrome/data:/navidrome:ro.",
+  "disc.expand.inqueue": "{n} songs are in the download queue – see “Download” for progress."
 }
