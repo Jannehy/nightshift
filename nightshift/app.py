@@ -825,6 +825,15 @@ def create_app() -> Flask:
         return jsonify({"job_id": job_id, "position": position,
                         "count": len(picks)})
 
+    @app.route("/api/discover/run")
+    @auth.login_required
+    def discover_run():
+        run = discover.run_state()
+        me = auth.current_user()
+        if run and not auth.is_admin() and run.get("user", "").lower() != me["username"].lower():
+            run = {}
+        return jsonify(run)
+
     @app.route("/api/discover/playlists", methods=["GET"])
     @auth.login_required
     def discover_playlists():

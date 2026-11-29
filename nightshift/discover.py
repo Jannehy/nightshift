@@ -601,44 +601,121 @@ def _spotify_song(sp, c: dict) -> dict | None:
         return None
 
 
+RUN_FILE = STATE_DIR / "run.json"
+
+
+def run_state() -> dict:
+    """The library-growth run as a whole: every package adds to it.
+
+    The queue only knows the package that is running, forty songs at a time;
+    this is what tells how far the 2000 are.
+    """
+    from .jobs import queue_status
+    run = _read_json(RUN_FILE, {})
+    if run and not run.get("finished"):
+        qs = queue_status()
+        labels = [t["label"] for t in qs["pending"]]
+        if qs["running"]:
+            labels.append(qs["running"]["label"])
+        # A restart empties the queue; the file alone would claim it still runs.
+        run["stalled"] = not any(l.startswith("Entdecken") for l in labels)
+    return run
+
+
+def _run_update(run_id: str | None, **changes) -> None:
+    if not run_id:
+        return
+    run = _read_json(RUN_FILE, {})
+    if run.get("id") != run_id:
+        return
+    for k, v in changes.items():
+        if k.startswith("+"):
+            run[k[1:]] = run.get(k[1:], 0) + v
+        else:
+            run[k] = v
+    _write_json(RUN_FILE, run)
+
+
 def run_download(job_id: str, picks: list[dict], requested_by: str):
     """Serial-queue task: one queue entry per 40 songs.
 
-    Each entry looks its songs up on Spotify and downloads them right away.
-    Looking all of them up first kept a 2000-song run busy for over an hour
-    before the first download started - at about 30 lookups a minute.
+    Each entry looks its songs up and downloads them right away. Looking all
+    of them up first kept a 2000-song run busy for over an hour before the
+    first download started.
     """
     from .jobs import emit, enqueue, jobs, new_job
     q = jobs.get(job_id)
     remember(picks)
     chunks = [picks[i:i + 40] for i in range(0, len(picks), 40)]
+    _write_json(RUN_FILE, dict(
+        id=job_id, user=requested_by, started=time.time(), finished=None,
+        total=len(picks), packages=len(chunks), done_packages=0,
+        checked=0, loaded=0, missing=0, current=None, package_times=[]))
     for n, chunk in enumerate(chunks, 1):
         jid, _ = new_job()
         enqueue(jid, run_chunk, chunk, requested_by,
-                label=f"Entdecken {n}/{len(chunks)}")
+                label=f"Entdecken {n}/{len(chunks)}",
+                kwargs={"run_id": job_id, "n": n})
     if q:
         emit(q, "done", message=f"{len(picks)} Songs in {len(chunks)} Aufträgen eingereiht",
              progress=100)
 
 
-def run_chunk(job_id: str, chunk: list[dict], requested_by: str):
+class _Tap:
+    """Stands in for a job's event queue and keeps the final event."""
+
+    def __init__(self, q):
+        self._q, self.last = q, None
+
+    def put(self, ev, *a, **kw):
+        if ev.get("type") in ("done", "error"):
+            self.last = ev
+        return self._q.put(ev, *a, **kw)
+
+    def __getattr__(self, name):
+        return getattr(self._q, name)
+
+
+def run_chunk(job_id: str, chunk: list[dict], requested_by: str,
+              run_id: str | None = None, n: int | None = None):
     from .jobs import emit, jobs
     from .spotify import run_spotify_download
-    songs = spotify_songs(chunk)
-    if not songs:
-        q = jobs.get(job_id)
-        if q:
-            emit(q, "error", message="Keiner der Songs wurde bei Spotify gefunden")
-        return
-    # A save file instead of track links: spotDL takes the metadata as it is
-    # and goes straight to downloading (see _song_dict).
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    save = STATE_DIR / f"paket-{job_id}.spotdl"
-    save.write_text(json.dumps(songs, ensure_ascii=False))
+    started = time.time()
+    _run_update(run_id, current=n, current_started=started)
+    tap = _Tap(jobs[job_id]) if job_id in jobs else None
+    if tap:
+        jobs[job_id] = tap
+    loaded = 0
     try:
-        run_spotify_download(job_id, str(save), None, False, requested_by, True)
+        songs = spotify_songs(chunk)
+        if not songs:
+            if tap:
+                emit(tap, "error", message="Keiner der Songs wurde gefunden")
+            return
+        # A save file instead of track links: spotDL takes the metadata as it
+        # is and goes straight to downloading (see _deezer_song).
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        save = STATE_DIR / f"paket-{job_id}.spotdl"
+        save.write_text(json.dumps(songs, ensure_ascii=False))
+        try:
+            run_spotify_download(job_id, str(save), None, False, requested_by, True)
+        finally:
+            save.unlink(missing_ok=True)
+        if tap and tap.last and tap.last.get("type") == "done":
+            loaded = min(int(tap.last.get("total_tracks") or 0), len(chunk))
     finally:
-        save.unlink(missing_ok=True)
+        run = _read_json(RUN_FILE, {})
+        if run_id and run.get("id") == run_id:
+            run["done_packages"] = run.get("done_packages", 0) + 1
+            run["checked"] = run.get("checked", 0) + len(chunk)
+            run["loaded"] = run.get("loaded", 0) + loaded
+            run["missing"] = run.get("missing", 0) + len(chunk) - loaded
+            run["package_times"] = (run.get("package_times") or [])[-9:] + [
+                round(time.time() - started)]
+            run["current"] = None
+            if run["done_packages"] >= run.get("packages", 0):
+                run["finished"] = time.time()
+            _write_json(RUN_FILE, run)
 
 
 # ---------------------------------------------------------------- playlists

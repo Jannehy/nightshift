@@ -225,5 +225,12 @@
   "settings.section.discover": "Discover",
   "settings.field.navidrome_db": "Navidrome database",
   "settings.hint.navidrome_db": "Path to navidrome.db inside the container. Mount Navidrome's data folder read-only for it, e.g. /path/to/navidrome/data:/navidrome:ro.",
-  "disc.expand.inqueue": "{n} songs are in the download queue – see “Download” for progress."
+  "disc.expand.inqueue": "{n} songs are in the download queue – see “Download” for progress.",
+  "run.status": "Growing the library: {n} of {total} songs",
+  "run.finished": "Library grown: {n} of {total} songs done",
+  "run.package": "Package {p} of {total}",
+  "run.loaded": "{n} downloaded",
+  "run.missing": "{n} not found",
+  "run.eta": "done around {t}",
+  "run.stalled": "Interrupted after package {p} of {total} (restart)"
 }

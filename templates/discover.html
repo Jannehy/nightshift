@@ -81,6 +81,7 @@
         <div class="bar"><i id="expand-bar"></i></div>
       </div>
       <div class="log-lines" id="expand-log"></div>
+      <div class="progress-wrap" id="discover-run" style="margin-top:1.2rem"></div>
       <div id="preview" style="display:none; margin-top:1rem">
         <p class="hint" id="preview-head"></p>
         <div class="picks" id="picks"></div>
@@ -129,6 +130,7 @@
 
   <script>
     document.addEventListener("DOMContentLoaded", () => {
+      NS.watchDiscoverRun(document.getElementById("discover-run"));
       const $ = (id) => document.getElementById(id);
       const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
       const T = (key, vars) => Object.entries(vars || {}).reduce((s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
@@ -229,11 +231,8 @@
         if (s.picks && s.picks.length) showPicks(s);
         else {
           $("preview").style.display = "none";
-          if (s.queued) {
-            wrap.className = "progress-wrap active done";
-            $("expand-status").textContent = T("disc.expand.inqueue", { n: s.queued });
-            $("expand-pct").textContent = "✓"; $("expand-bar").style.width = "100%";
-          }
+          // Queued songs: the run bar below (#discover-run) takes over.
+          if (s.queued) wrap.className = "progress-wrap";
         }
       }
 

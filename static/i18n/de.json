@@ -225,5 +225,12 @@
   "settings.section.discover": "Entdecken",
   "settings.field.navidrome_db": "Navidrome-Datenbank",
   "settings.hint.navidrome_db": "Pfad zu navidrome.db im Container. Den Navidrome-Datenordner dafür nur lesend einhängen, z. B. /pfad/zu/navidrome/data:/navidrome:ro.",
-  "disc.expand.inqueue": "{n} Songs sind in der Download-Warteschlange – den Fortschritt siehst du unter „Download“."
+  "disc.expand.inqueue": "{n} Songs sind in der Download-Warteschlange – den Fortschritt siehst du unter „Download“.",
+  "run.status": "Bibliothek erweitern: {n} von {total} Songs",
+  "run.finished": "Bibliothek erweitert: {n} von {total} Songs durch",
+  "run.package": "Paket {p} von {total}",
+  "run.loaded": "{n} geladen",
+  "run.missing": "{n} nicht gefunden",
+  "run.eta": "fertig ca. {t} Uhr",
+  "run.stalled": "Unterbrochen nach Paket {p} von {total} (Neustart)"
 }

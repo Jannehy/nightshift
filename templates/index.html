@@ -93,6 +93,10 @@
       </div>
     </section>
 
+    <!-- Discover run: all packages together -->
+    <section class="card progress-wrap" id="discover-run">
+    </section>
+
     <!-- Progress -->
     <section class="card progress-wrap" id="progress-card">
       <div class="progress-head">
@@ -116,6 +120,7 @@
 
   <script>
     document.addEventListener("DOMContentLoaded", () => {
+      NS.watchDiscoverRun(document.getElementById("discover-run"));
       const $ = (id) => document.getElementById(id);
       const urlInput = $("url"), submitBtn = $("submit");
       const card = $("progress-card"), logCard = $("log-card"), log = $("log");

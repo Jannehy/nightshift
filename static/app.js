@@ -64,6 +64,59 @@ const NS = {
   },
 };
 
+/* The library-growth run as a whole (Discover page and Download page).
+   The queue shows one package of 40 at a time; this shows all of them. */
+NS.watchDiscoverRun = function (root) {
+  if (!root) return;
+  let timer = null;
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const tr = (key, vars) => Object.entries(vars || {}).reduce(
+    (s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
+  root.innerHTML =
+    '<div class="progress-head"><span class="run-status">…</span>' +
+    '<span class="progress-pct run-pct">0%</span></div>' +
+    '<div class="bar"><i class="run-bar"></i></div>' +
+    '<p class="hint run-detail" style="margin:0.7rem 0 0"></p>';
+  const q = (c) => root.querySelector(c);
+  async function tick() {
+    clearTimeout(timer);
+    let r = {};
+    try { r = await NS.api("/api/discover/run"); } catch (e) { /* offline */ }
+    const recent = r.finished && Date.now() / 1000 - r.finished < 86400;
+    if (!r.total || (r.finished && !recent)) {
+      root.classList.remove("active");
+      timer = setTimeout(tick, 60000); return;
+    }
+    const pct = Math.round(100 * (r.checked || 0) / r.total);
+    root.className = root.className.replace(/\b(active|done|err)\b/g, "").trim() +
+      " active" + (r.finished ? " done" : r.stalled ? " err" : "");
+    q(".run-pct").textContent = pct + "%";
+    q(".run-bar").style.width = pct + "%";
+    q(".run-status").textContent = tr(r.finished ? "run.finished" : "run.status",
+      { n: fmt(r.checked), total: fmt(r.total) });
+    const parts = [tr("run.loaded", { n: fmt(r.loaded) })];
+    if (r.missing) parts.push(tr("run.missing", { n: fmt(r.missing) }));
+    if (r.stalled) {
+      parts.unshift(tr("run.stalled", { p: r.done_packages, total: r.packages }));
+    } else if (!r.finished) {
+      const p = r.current || Math.min(r.done_packages + 1, r.packages);
+      parts.unshift(tr("run.package", { p, total: r.packages }));
+      const times = r.package_times || [];
+      if (times.length) {
+        const avg = times.reduce((a, b) => a + b, 0) / times.length;
+        const left = (r.packages - r.done_packages) * avg -
+          (r.current_started ? Math.min(Date.now() / 1000 - r.current_started, avg) : 0);
+        const eta = new Date(Date.now() + Math.max(left, 0) * 1000);
+        parts.push(tr("run.eta", { t: eta.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }));
+      }
+    }
+    q(".run-detail").textContent = parts.join(" · ");
+    timer = setTimeout(tick, r.finished || r.stalled ? 60000 : 15000);
+  }
+  tick();
+  document.addEventListener("ns:lang", tick);
+};
+
 NS.applyTheme();
 
 document.addEventListener("DOMContentLoaded", () => {
