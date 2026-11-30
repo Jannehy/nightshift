@@ -8,7 +8,7 @@ Built to sit next to [Navidrome](https://www.navidrome.org/),
 [Jellyfin](https://jellyfin.org/) or any other media server that reads a plain
 folder of audio files.
 
-**New in 1.10: [Discover](#discover).** Nightshift now reads what you actually
+**New in 2.0: [Discover](#discover).** Nightshift now reads what you actually
 listen to in Navidrome and grows your library from it – hundreds of new songs
 split by your genres, plus playlists that refresh themselves every week or
 month. The picking is done by Claude; you bring the API key.

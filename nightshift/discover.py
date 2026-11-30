@@ -422,7 +422,7 @@ def _preview_path(user: str) -> Path:
 
 
 def _migrate_preview() -> None:
-    """Before 1.10.0 settled, one preview.json served everybody."""
+    """Before 2.0 settled, one preview.json served everybody."""
     if PREVIEW_FILE.exists():
         old = _read_json(PREVIEW_FILE, {})
         if old.get("user") and not _preview_path(old["user"]).exists():
