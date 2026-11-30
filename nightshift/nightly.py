@@ -199,10 +199,9 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
         _log_line(log, emit_fn, f"  Syncing: {name}")
         before = count_spotify()
         success = False
-        # Same story as in the interactive download: a signed-in session that
-        # YouTube refuses makes every track fail while spotDL still exits 0.
-        # See the comment on PROVIDER_FAILURE in spotify.py.
-        use_cookies = True
+        # Same as the interactive download: anonymous first, cookies only for
+        # what that refused (age-restricted videos). See run_spotify_download.
+        use_cookies = False
 
         for attempt in range(1, int(cfg.nightly.max_attempts) + 1):
             _log_line(log, emit_fn,
@@ -256,15 +255,14 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
                 finally:
                     timed_out = not killer.is_alive()
                     killer.cancel()
-                # Nothing arrived and tracks were refused: try once more
-                # without the cookies before believing the exit code.
-                if (use_cookies and have_cookie and refused
-                        and count_spotify() == before
+                # Tracks were refused: try once more signed in before
+                # believing the exit code - spotDL skips what already arrived.
+                if (not use_cookies and have_cookie and refused
                         and attempt < int(cfg.nightly.max_attempts)):
-                    use_cookies = False
+                    use_cookies = True
                     _log_line(log, emit_fn,
-                              f"    ⚠ {refused} track(s) refused while signed "
-                              f"in - retrying without cookies")
+                              f"    ↻ {refused} track(s) refused without "
+                              f"sign-in - retrying with cookies")
                     continue
                 if rc == 0:
                     success = True

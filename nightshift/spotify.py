@@ -338,11 +338,13 @@ def run_spotify_download(job_id: str, url: str,
         done = 0
         failed_tracks: list[str] = []
         refused_urls: list[str] = []
-        # Cookies are a help until they are the problem. YouTube can refuse
-        # media to a signed-in session while serving the same track to an
-        # anonymous one, and then every single download fails. A fresh cookie
-        # file does not help - being signed in is what is refused.
-        use_cookies = True
+        # Anonymous first, cookies only for what that refused. Signed in,
+        # YouTube now and then refuses every track (15.11.2026, again in many
+        # runs since), and the anonymous session gets the same best audio
+        # formats anyway. What the cookies are for is age-restricted videos -
+        # those come back refused and get one more attempt signed in; spotDL
+        # skips everything that already arrived.
+        use_cookies = False
 
         for attempt in range(1, max_attempts + 1):
             if attempt > 1:
@@ -446,16 +448,15 @@ def run_spotify_download(job_id: str, url: str,
 
             proc.wait()
 
-            # A run that refused every track and downloaded none is not a
-            # success, whatever spotDL's exit code says - and on 15.11.2026 it
-            # said 0. If cookies were in play, they are the first suspect:
-            # dropping them costs one more attempt and fixed every track that
-            # evening. Only worth doing while there is an attempt left.
-            if (use_cookies and attempt_refused and not attempt_downloaded
-                    and _cookie_file_in_use() and attempt < max_attempts):
-                use_cookies = False
-                note = (f"⚠ {attempt_refused} track(s) refused while signed in "
-                        f"– retrying without cookies")
+            # Refused tracks get one more attempt with the cookies, if there
+            # are any - age-restricted videos need a signed-in session. spotDL
+            # exits 0 even when it refused everything (15.11.2026), so the
+            # refusals decide, not the exit code.
+            if (not use_cookies and attempt_refused and _cookie_file_in_use()
+                    and attempt < max_attempts):
+                use_cookies = True
+                note = (f"↻ {attempt_refused} track(s) refused without sign-in "
+                        f"– retrying those with cookies")
                 emit(q, "log", line=note)
                 log.write(note)
                 continue
