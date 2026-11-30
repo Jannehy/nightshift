@@ -97,6 +97,9 @@ def _locate(token: str, name: str, path: str | None):
                 return pl
     named = [pl for pl in playlists if pl.get("name") == name]
     if path:
+        # Not imported yet: a playlist of the same name from another file is
+        # someone else's - an old one being replaced, or another account's.
+        named = [pl for pl in named if not pl.get("path")]
         return named[0] if len(named) == 1 else None
     return named[0] if named else None
 
