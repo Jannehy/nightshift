@@ -445,7 +445,15 @@ button.primary.danger { background: var(--err); color: #fff; }
 @media (max-width: 680px) {
   .pl-toolbar select, .seg { flex: 1 1 auto; }
   .seg button { flex: 1; }
-  .pl-state { display: none; }
+  /* No room beside the switch: the state goes underneath it, so the switch
+     still says what it is for. */
+  .pl-right {
+    display: grid; grid-template-columns: auto auto;
+    column-gap: 0.5rem; row-gap: 0.15rem; align-items: center; justify-items: center;
+  }
+  .pl-right .switch { grid-column: 1; grid-row: 1; }
+  .pl-right .pl-chevron { grid-column: 2; grid-row: 1 / span 2; }
+  .pl-state { grid-column: 1; grid-row: 2; min-width: 0; text-align: center; font-size: 0.68rem; }
   .pl-editor { padding-left: 0.25rem; }
   .pl-cover { flex-basis: 44px; width: 44px; height: 44px; }
 }
