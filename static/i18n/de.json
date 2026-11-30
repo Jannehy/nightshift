@@ -233,6 +233,7 @@
   "run.missing": "{n} nicht gefunden",
   "run.eta": "fertig ca. {t} Uhr",
   "run.stalled": "Unterbrochen nach Paket {p} von {total} (Neustart)",
+  "run.waiting": "Wartet in der Warteschlange · {total} Pakete",
   "settings.field.discover_allow_users": "Entdecken für Benutzer erlauben",
   "settings.hint.discover_allow_users": "Admins dürfen immer. Benutzer geben dabei das Claude-Guthaben aus und füllen die Bibliothek.",
   "settings.field.discover_max_songs": "Höchstens Songs pro Lauf (Benutzer)",
@@ -241,6 +242,5 @@
   "settings.users.nd_auto": "Automatisch ({name})",
   "settings.users.nd_none": "Keins (kein gleichnamiges Konto)",
   "disc.denied.disabled": "Entdecken ist für Benutzer ausgeschaltet. Ein Admin kann es in den Einstellungen erlauben.",
-  "disc.denied.no_account": "Deinem Konto ist noch kein Navidrome-Konto zugeordnet – frag einen Admin. Er stellt es in den Einstellungen unter „Benutzer“ ein.",
-  "disc.expand.busy": "Gerade läuft eine Suche oder wartet eine Vorschau eines anderen Nutzers – versuch es später noch einmal."
+  "disc.denied.no_account": "Deinem Konto ist noch kein Navidrome-Konto zugeordnet – frag einen Admin. Er stellt es in den Einstellungen unter „Benutzer“ ein."
 }

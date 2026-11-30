@@ -233,6 +233,7 @@
   "run.missing": "{n} not found",
   "run.eta": "done around {t}",
   "run.stalled": "Interrupted after package {p} of {total} (restart)",
+  "run.waiting": "Waiting in the queue · {total} packages",
   "settings.field.discover_allow_users": "Allow Discover for users",
   "settings.hint.discover_allow_users": "Admins always may. Users spend the Claude budget and fill the library.",
   "settings.field.discover_max_songs": "Max songs per run (users)",
@@ -241,6 +242,5 @@
   "settings.users.nd_auto": "Automatic ({name})",
   "settings.users.nd_none": "None (no account of that name)",
   "disc.denied.disabled": "Discover is turned off for users. An admin can allow it in the settings.",
-  "disc.denied.no_account": "Your login has no Navidrome account yet – ask an admin to set it in the settings under “Users”.",
-  "disc.expand.busy": "Another user's search is running or their preview is waiting – try again later."
+  "disc.denied.no_account": "Your login has no Navidrome account yet – ask an admin to set it in the settings under “Users”."
 }

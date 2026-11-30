@@ -213,7 +213,7 @@
         $("expand-btn").disabled = n === 0;
       }
       $("count").addEventListener("input", renderSplit);
-      $("user-sel").addEventListener("change", (e) => { user = e.target.value; loadProfile(); });
+      $("user-sel").addEventListener("change", (e) => { user = e.target.value; loadProfile(); watchExpand(); });
 
       // ---------------- expand
       $("expand-btn").addEventListener("click", async () => {
@@ -226,20 +226,10 @@
 
       async function watchExpand() {
         clearTimeout(poll);
-        const s = await NS.api("/api/discover/expand");
+        const s = await NS.api("/api/discover/expand" + q());
         $("expand-log").textContent = "";
         (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", l)); });
         $("expand-btn").disabled = !!s.running;
-        if (s.busy) {
-          // Someone else's search or preview - theirs to see, not ours.
-          const wrap = $("expand-progress");
-          wrap.className = "progress-wrap active";
-          $("expand-status").textContent = NS.t("disc.expand.busy");
-          $("expand-pct").textContent = ""; $("expand-bar").style.width = "0";
-          $("preview").style.display = "none";
-          if (s.running) poll = setTimeout(watchExpand, 5000);
-          return;
-        }
         const wrap = $("expand-progress");
         const pct = Math.round((s.progress || 0) * 100);
         if (s.running) {
@@ -275,7 +265,7 @@
           const row = el("div", "pick");
           const who = el("span", "who", p.artist + " – " + p.title); who.appendChild(el("small", "", p.family));
           const rm = el("button", "ghost", "✕"); rm.title = NS.t("disc.expand.drop");
-          rm.addEventListener("click", async () => { await NS.api("/api/discover/expand/drop", { method: "POST", body: { index: i } }); watchExpand(); });
+          rm.addEventListener("click", async () => { await NS.api("/api/discover/expand/drop", { method: "POST", body: { index: i, user } }); watchExpand(); });
           row.appendChild(who); row.appendChild(rm); box.appendChild(row);
         });
       }
@@ -283,7 +273,7 @@
       $("confirm-btn").addEventListener("click", async () => {
         $("confirm-btn").disabled = true;
         try {
-          const r = await NS.api("/api/discover/expand/confirm", { method: "POST", body: {} });
+          const r = await NS.api("/api/discover/expand/confirm", { method: "POST", body: { user } });
           $("confirm-status").textContent = "";
           watchExpand();
         } catch (e) { $("confirm-status").textContent = "⚠ " + e.message; }

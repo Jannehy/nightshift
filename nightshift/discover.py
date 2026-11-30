@@ -114,8 +114,14 @@ def _write_json(path: Path, data) -> None:
     tmp.replace(path)
 
 
+# What the calls of the current thread cost - one search runs in one thread,
+# so a search knows its own bill even while another one runs beside it.
+_spent = threading.local()
+
+
 def _record_usage(what: str, usage) -> float:
     cost = usage.input_tokens * 4 / 1e6 + usage.output_tokens * 20 / 1e6
+    _spent.usd = getattr(_spent, "usd", 0.0) + cost
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with open(USAGE_FILE, "a") as f:
         f.write(json.dumps({"t": int(time.time()), "what": what, "in": usage.input_tokens,
@@ -347,57 +353,117 @@ def _taste_lines(songs: dict[str, dict], family: str | None, n: int = 25) -> str
 
 # ---------------------------------------------------------------- expand
 
-_expand = {"running": False}
+# One search and one preview per Navidrome account, so people do not wait
+# for each other or overwrite each other's preview. Only the downloads share
+# the serial queue.
+PREVIEW_DIR = STATE_DIR / "previews"
+_expands: dict[str, dict] = {}
 _expand_lock = threading.Lock()
 
 
-def expand_state() -> dict:
+def _akey(user: str) -> str:
+    return (user or "").lower()
+
+
+def _preview_path(user: str) -> Path:
+    return PREVIEW_DIR / (re.sub(r"[^a-z0-9_.-]", "_", _akey(user)) + ".json")
+
+
+def _migrate_preview() -> None:
+    """Before 1.10.0 settled, one preview.json served everybody."""
+    if PREVIEW_FILE.exists():
+        old = _read_json(PREVIEW_FILE, {})
+        if old.get("user") and not _preview_path(old["user"]).exists():
+            _write_json(_preview_path(old["user"]), old)
+        PREVIEW_FILE.unlink(missing_ok=True)
+
+
+def _state(user: str) -> dict:
+    """The live state for `user`; call with _expand_lock held."""
+    k = _akey(user)
+    if k not in _expands:
+        _migrate_preview()
+        saved = _read_json(_preview_path(user), {})
+        _expands[k] = {"running": False, "user": user, **saved}
+    return _expands[k]
+
+
+def expand_state(user: str) -> dict:
     with _expand_lock:
-        if not _expand.get("running") and not _expand.get("picks") and not _expand.get("loaded"):
-            saved = _read_json(PREVIEW_FILE, {})
-            _expand.update(saved, loaded=True)
-        return dict(_expand)
+        st = dict(_state(user))
+    st.pop("partial", None)
+    return st
 
 
-def _save_preview() -> None:
-    keep = {k: _expand.get(k) for k in ("user", "count", "picks", "cost", "log", "queued")}
-    _write_json(PREVIEW_FILE, keep)
+def _save_preview(st: dict) -> None:
+    keep = {k: st.get(k) for k in ("user", "count", "picks", "cost", "log", "queued", "error")}
+    _write_json(_preview_path(st["user"]), keep)
 
 
-def confirm() -> list[dict]:
+def _taken(user: str) -> set[str]:
+    """Songs waiting in other people's previews or being picked for them
+    right now: two searches at once must not choose the same song."""
+    keys: set[str] = set()
+    with _expand_lock:
+        for p in PREVIEW_DIR.glob("*.json") if PREVIEW_DIR.exists() else []:
+            if p != _preview_path(user) and _akey(p.stem) not in _expands:
+                keys |= {track_key(c["artist"], c["title"])
+                         for c in _read_json(p, {}).get("picks") or []}
+        for k, st in _expands.items():
+            if k != _akey(user):
+                for c in (st.get("picks") or []) + (st.get("partial") or []):
+                    keys.add(track_key(c["artist"], c["title"]))
+    return keys
+
+
+def confirm(user: str) -> list[dict]:
     """Takes the preview out of the state, so it can be sent off only once."""
     with _expand_lock:
-        picks = _expand.get("picks") or []
-        _expand["picks"] = []
-        _expand["queued"] = len(picks)
-        _save_preview()
+        st = _state(user)
+        picks = st.get("picks") or []
+        st["picks"] = []
+        st["queued"] = len(picks)
+        _save_preview(st)
     return picks
 
 
 def start_expand(user: str, count: int, families: list[str] | None = None) -> bool:
     with _expand_lock:
-        if _expand.get("running"):
+        st = _state(user)
+        if st.get("running"):
             return False
-        _expand.clear()
-        _expand.update(running=True, user=user, count=count, log=[], picks=[],
-                       started=int(time.time()), error=None, cost=0.0, queued=0,
-                       progress=0.0, loaded=True)
+        st.clear()
+        st.update(running=True, user=user, count=count, log=[], picks=[], partial=[],
+                  started=int(time.time()), error=None, cost=0.0, queued=0,
+                  progress=0.0)
     threading.Thread(target=_run_expand, args=(user, count, families), daemon=True).start()
     return True
 
 
-def _progress(frac: float):
-    with _expand_lock:
-        _expand["progress"] = round(min(max(frac, 0.0), 1.0), 3)
+def _progress(user: str):
+    def f(frac: float):
+        with _expand_lock:
+            _state(user)["progress"] = round(min(max(frac, 0.0), 1.0), 3)
+    return f
 
 
-def _say(msg: str):
-    with _expand_lock:
-        _expand.setdefault("log", []).append(msg)
+def _say(user: str):
+    def f(msg: str):
+        with _expand_lock:
+            _state(user).setdefault("log", []).append(msg)
+    return f
+
+
+def _chosen(user: str):
+    def f(picks: list[dict]):
+        with _expand_lock:
+            _state(user).setdefault("partial", []).extend(picks)
+    return f
 
 
 def propose(user: str, count: int, families: list[str] | None = None,
-            say=lambda m: None, progress=lambda frac: None) -> list[dict]:
+            say=lambda m: None, progress=lambda frac: None,
+            taken=lambda: set(), announce=lambda picks: None) -> list[dict]:
     """New songs for `user`: `count` of them, split by the listening profile."""
     songs = library(user)
     prof = profile(songs)
@@ -413,6 +479,7 @@ def propose(user: str, count: int, families: list[str] | None = None,
     progress(0.02)
     for step, (fam, want) in enumerate(split.items()):
         fam_prof = next(p for p in prof if p["family"] == fam)
+        known |= taken()
         lib_artists = Counter(first_artist(s["artist"]) for s in songs.values() if s["fam"] == fam)
         seeds = fam_prof["artists"] + [a for a, _ in lib_artists.most_common(60)
                                       if a not in fam_prof["artists"]]
@@ -442,31 +509,37 @@ def propose(user: str, count: int, families: list[str] | None = None,
         say(f"{fam}: {len(chosen)} von {len(pool)} Kandidaten gewählt")
         picks += chosen
         known |= {track_key(c["artist"], c["title"]) for c in chosen}
+        announce(chosen)
         progress((step + 1) / total)
     return picks
 
 
 def _run_expand(user, count, families):
+    say = _say(user)
     try:
-        before = usage_this_month()
-        picks = propose(user, count, families, say=_say, progress=_progress)
+        _spent.usd = 0.0
+        picks = propose(user, count, families, say=say, progress=_progress(user),
+                        taken=lambda: _taken(user), announce=_chosen(user))
         with _expand_lock:
-            _expand.update(picks=picks, cost=round(usage_this_month() - before, 3))
-            _save_preview()
-        _say(f"Fertig: {len(picks)} Vorschläge")
+            _state(user).update(picks=picks, cost=round(_spent.usd, 3))
+        say(f"Fertig: {len(picks)} Vorschläge")
     except Exception as e:
         with _expand_lock:
-            _expand["error"] = str(e)
+            _state(user)["error"] = str(e)
     finally:
         with _expand_lock:
-            _expand["running"] = False
+            st = _state(user)
+            st["running"] = False
+            st.pop("partial", None)
+            _save_preview(st)
 
 
-def drop_pick(index: int) -> None:
+def drop_pick(user: str, index: int) -> None:
     with _expand_lock:
-        if 0 <= index < len(_expand.get("picks", [])):
-            _expand["picks"].pop(index)
-            _save_preview()
+        st = _state(user)
+        if 0 <= index < len(st.get("picks") or []):
+            st["picks"].pop(index)
+            _save_preview(st)
 
 
 def remember(picks: list[dict]) -> None:
@@ -615,64 +688,92 @@ def _spotify_song(sp, c: dict) -> dict | None:
         return None
 
 
-RUN_FILE = STATE_DIR / "run.json"
+RUN_FILE = STATE_DIR / "run.json"   # before runs/ - moved there on first look
+RUNS_DIR = STATE_DIR / "runs"
+RUN_KEEP = 86400  # a finished run stays on show for a day
 
 
-def run_state() -> dict:
-    """The library-growth run as a whole: every package adds to it.
+def _run_path(run_id: str) -> Path:
+    return RUNS_DIR / f"{re.sub(r'[^A-Za-z0-9_-]', '_', run_id)}.json"
+
+
+def run_states(user: str | None = None) -> list[dict]:
+    """The library-growth runs as a whole: every package adds to its run.
 
     The queue only knows the package that is running, forty songs at a time;
-    this is what tells how far the 2000 are.
+    this is what tells how far the 2000 are. Several people can have a run
+    waiting; they go through the queue one after the other. `user` (a login)
+    limits it to the runs that login asked for.
     """
-    from .jobs import queue_status
-    run = _read_json(RUN_FILE, {})
-    if run and not run.get("finished"):
-        qs = queue_status()
-        labels = [t["label"] for t in qs["pending"]]
-        if qs["running"]:
-            labels.append(qs["running"]["label"])
-        # A restart empties the queue; the file alone would claim it still runs.
-        run["stalled"] = not any(l.startswith("Entdecken") for l in labels)
-    return run
+    from .jobs import queued_kwargs
+    if RUN_FILE.exists():
+        old = _read_json(RUN_FILE, {})
+        if old.get("id"):
+            _write_json(_run_path(old["id"]), old)
+        RUN_FILE.unlink(missing_ok=True)
+    live = {k.get("run_id") for k in queued_kwargs()}
+    runs = []
+    for f in RUNS_DIR.glob("*.json") if RUNS_DIR.exists() else []:
+        run = _read_json(f, {})
+        if not run.get("id"):
+            continue
+        if run.get("finished") and time.time() - run["finished"] > RUN_KEEP:
+            continue
+        if user and (run.get("user") or "").lower() != user.lower():
+            continue
+        if not run.get("finished"):
+            # A restart empties the queue; the file alone would claim it still runs.
+            run["stalled"] = run["id"] not in live
+            run["waiting"] = not run["stalled"] and not run.get("done_packages") \
+                and not run.get("current")
+        runs.append(run)
+    runs.sort(key=lambda r: r.get("started") or 0)
+    return runs
+
+
+_run_lock = threading.Lock()
 
 
 def _run_update(run_id: str | None, **changes) -> None:
     if not run_id:
         return
-    run = _read_json(RUN_FILE, {})
-    if run.get("id") != run_id:
-        return
-    for k, v in changes.items():
-        if k.startswith("+"):
-            run[k[1:]] = run.get(k[1:], 0) + v
-        else:
-            run[k] = v
-    _write_json(RUN_FILE, run)
+    with _run_lock:
+        path = _run_path(run_id)
+        run = _read_json(path, {})
+        if run.get("id") != run_id:
+            return
+        for k, v in changes.items():
+            if k.startswith("+"):
+                run[k[1:]] = run.get(k[1:], 0) + v
+            else:
+                run[k] = v
+        _write_json(path, run)
 
 
-def run_download(job_id: str, picks: list[dict], requested_by: str):
-    """Serial-queue task: one queue entry per 40 songs.
+def queue_run(picks: list[dict], requested_by: str, account: str) -> tuple[str, int]:
+    """Puts confirmed picks in the serial queue: one entry per 40 songs.
 
     Each entry looks its songs up and downloads them right away. Looking all
     of them up first kept a 2000-song run busy for over an hour before the
-    first download started.
+    first download started. Returns the run id and the queue position of its
+    first package.
     """
-    from .jobs import emit, enqueue, jobs, new_job
-    q = jobs.get(job_id)
+    from .jobs import enqueue, new_job
     remember(picks)
+    run_id = f"{int(time.time())}-{secrets.token_hex(3)}"
     chunks = [picks[i:i + 40] for i in range(0, len(picks), 40)]
-    _write_json(RUN_FILE, dict(
-        id=job_id, user=requested_by, started=time.time(), finished=None,
-        total=len(picks), packages=len(chunks), done_packages=0,
+    _write_json(_run_path(run_id), dict(
+        id=run_id, user=requested_by, account=account, started=time.time(),
+        finished=None, total=len(picks), packages=len(chunks), done_packages=0,
         checked=0, loaded=0, missing=0, current=None, package_times=[]))
+    first = None
     for n, chunk in enumerate(chunks, 1):
         jid, _ = new_job()
-        enqueue(jid, run_chunk, chunk, requested_by,
-                label=f"Entdecken {n}/{len(chunks)}",
-                kwargs={"run_id": job_id, "n": n})
-    if q:
-        emit(q, "done", message=f"{len(picks)} Songs in {len(chunks)} Aufträgen eingereiht",
-             progress=100)
+        pos = enqueue(jid, run_chunk, chunk, requested_by,
+                      label=f"Entdecken {n}/{len(chunks)}",
+                      kwargs={"run_id": run_id, "n": n})
+        first = pos if first is None else first
+    return run_id, first or 0
 
 
 class _Tap:
@@ -718,18 +819,20 @@ def run_chunk(job_id: str, chunk: list[dict], requested_by: str,
         if tap and tap.last and tap.last.get("type") == "done":
             loaded = min(int(tap.last.get("total_tracks") or 0), len(chunk))
     finally:
-        run = _read_json(RUN_FILE, {})
-        if run_id and run.get("id") == run_id:
-            run["done_packages"] = run.get("done_packages", 0) + 1
-            run["checked"] = run.get("checked", 0) + len(chunk)
-            run["loaded"] = run.get("loaded", 0) + loaded
-            run["missing"] = run.get("missing", 0) + len(chunk) - loaded
-            run["package_times"] = (run.get("package_times") or [])[-9:] + [
-                round(time.time() - started)]
-            run["current"] = None
-            if run["done_packages"] >= run.get("packages", 0):
-                run["finished"] = time.time()
-            _write_json(RUN_FILE, run)
+        took = round(time.time() - started)
+        with _run_lock:
+            path = _run_path(run_id) if run_id else None
+            run = _read_json(path, {}) if path else {}
+            if run.get("id") == run_id and run_id:
+                run["done_packages"] = run.get("done_packages", 0) + 1
+                run["checked"] = run.get("checked", 0) + len(chunk)
+                run["loaded"] = run.get("loaded", 0) + loaded
+                run["missing"] = run.get("missing", 0) + len(chunk) - loaded
+                run["package_times"] = (run.get("package_times") or [])[-9:] + [took]
+                run["current"] = None
+                if run["done_packages"] >= run.get("packages", 0):
+                    run["finished"] = time.time()
+                _write_json(path, run)
 
 
 # ---------------------------------------------------------------- playlists

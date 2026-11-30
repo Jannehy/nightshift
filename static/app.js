@@ -72,34 +72,29 @@ NS.watchDiscoverRun = function (root) {
   const fmt = (n) => Number(n || 0).toLocaleString();
   const tr = (key, vars) => Object.entries(vars || {}).reduce(
     (s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
-  root.innerHTML =
-    '<div class="progress-head"><span class="run-status">…</span>' +
-    '<span class="progress-pct run-pct">0%</span></div>' +
-    '<div class="bar"><i class="run-bar"></i></div>' +
-    '<p class="hint run-detail" style="margin:0.7rem 0 0"></p>';
-  const q = (c) => root.querySelector(c);
-  async function tick() {
-    clearTimeout(timer);
-    let r = {};
-    try { r = await NS.api("/api/discover/run"); } catch (e) { /* offline */ }
-    const recent = r.finished && Date.now() / 1000 - r.finished < 86400;
-    if (!r.total || (r.finished && !recent)) {
-      root.classList.remove("active");
-      timer = setTimeout(tick, 60000); return;
-    }
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag); if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text; return e;
+  };
+  // Several people can have a run; they go through the queue one after the
+  // other, so only the first unfinished one moves - the others wait.
+  function block(r, named) {
     const pct = Math.round(100 * (r.checked || 0) / r.total);
-    root.className = root.className.replace(/\b(active|done|err)\b/g, "").trim() +
-      " active" + (r.finished ? " done" : r.stalled ? " err" : "");
-    q(".run-pct").textContent = pct + "%";
-    q(".run-bar").style.width = pct + "%";
-    q(".run-status").textContent = tr(r.finished ? "run.finished" : "run.status",
+    const wrap = el("div", "progress-wrap active" + (r.finished ? " done" : r.stalled ? " err" : ""));
+    wrap.style.margin = "0";
+    const head = el("div", "progress-head");
+    const status = tr(r.finished ? "run.finished" : "run.status",
       { n: fmt(r.checked), total: fmt(r.total) });
+    head.appendChild(el("span", "", (named ? (r.account || r.user) + " · " : "") + status));
+    head.appendChild(el("span", "progress-pct", pct + "%"));
+    const bar = el("div", "bar"); const i = el("i"); i.style.width = pct + "%"; bar.appendChild(i);
     const parts = [tr("run.loaded", { n: fmt(r.loaded) })];
     if (r.missing) parts.push(tr("run.missing", { n: fmt(r.missing) }));
     if (r.stalled) {
       parts.unshift(tr("run.stalled", { p: r.done_packages, total: r.packages }));
+    } else if (r.waiting) {
+      parts.unshift(tr("run.waiting", { total: r.packages }));
     } else if (!r.finished) {
-      // One package at a time: the running one follows the finished ones.
       const p = Math.min(r.done_packages + 1, r.packages);
       parts.unshift(tr("run.package", { p, total: r.packages }));
       const times = r.package_times || [];
@@ -111,8 +106,26 @@ NS.watchDiscoverRun = function (root) {
         parts.push(tr("run.eta", { t: eta.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }));
       }
     }
-    q(".run-detail").textContent = parts.join(" · ");
-    timer = setTimeout(tick, r.finished || r.stalled ? 60000 : 15000);
+    wrap.appendChild(head); wrap.appendChild(bar);
+    wrap.appendChild(el("p", "hint", parts.join(" · ")));
+    wrap.lastChild.style.margin = "0.7rem 0 0";
+    return wrap;
+  }
+  async function tick() {
+    clearTimeout(timer);
+    let runs = [];
+    try { runs = (await NS.api("/api/discover/run")).runs || []; } catch (e) { /* offline */ }
+    runs = runs.filter((r) => r.total);
+    root.innerHTML = "";
+    root.classList.toggle("active", runs.length > 0);
+    const named = new Set(runs.map((r) => (r.account || r.user || "").toLowerCase())).size > 1;
+    runs.forEach((r, n) => {
+      const b = block(r, named);
+      if (n) b.style.marginTop = "1.2rem";
+      root.appendChild(b);
+    });
+    const moving = runs.some((r) => !r.finished && !r.stalled);
+    timer = setTimeout(tick, moving ? 15000 : 60000);
   }
   tick();
   document.addEventListener("ns:lang", tick);

@@ -801,9 +801,6 @@ def create_app() -> Flask:
             return 5000
         return max(1, min(int(cfg.path("discover.max_songs_user", 500) or 500), 5000))
 
-    def _own_preview(state: dict) -> bool:
-        return auth.is_admin() or (state.get("user") or "").lower() == _discover_user().lower()
-
     def _discover_ready():
         if not aigenre.available():
             return jsonify({"error": "Claude ist nicht eingerichtet (ai.enabled / ai.api_key)"}), 400
@@ -887,14 +884,12 @@ def create_app() -> Flask:
         except Exception as e:
             return jsonify({"error": str(e)}), 400
 
+    # Every Navidrome account has its own search and preview, so several
+    # people can look for songs at once; only the downloads queue up.
     @app.route("/api/discover/expand", methods=["GET"])
     @auth.login_required
     def discover_expand_state():
-        state = discover.expand_state()
-        # One search at a time for everybody; users only see their own.
-        if not _own_preview(state):
-            return jsonify({"running": state.get("running", False), "busy": True})
-        return jsonify(state)
+        return jsonify(discover.expand_state(_discover_user()))
 
     @app.route("/api/discover/expand", methods=["POST"])
     @auth.login_required
@@ -904,50 +899,34 @@ def create_app() -> Flask:
         data = request.get_json(silent=True) or {}
         count = max(1, min(int(data.get("count") or 0), _max_songs()))
         fams = data.get("families") or None
-        account = _discover_user()
-        state = discover.expand_state()
-        # Only one preview exists; a user's search must not wipe someone
-        # else's. An admin may replace it.
-        if (state.get("picks") and not auth.is_admin()
-                and (state.get("user") or "").lower() != account.lower()):
-            return jsonify({"error": "Gerade wartet die Vorschau eines anderen Nutzers – "
-                                     "versuch es später noch einmal"}), 409
-        if not discover.start_expand(account, count, fams):
+        if not discover.start_expand(_discover_user(), count, fams):
             return jsonify({"error": "Es läuft schon eine Suche"}), 409
         return jsonify({"ok": True})
 
     @app.route("/api/discover/expand/drop", methods=["POST"])
     @auth.login_required
     def discover_expand_drop():
-        if not _own_preview(discover.expand_state()):
-            return jsonify({"error": "Nicht deine Vorschau"}), 403
-        discover.drop_pick(int((request.json or {}).get("index", -1)))
+        discover.drop_pick(_discover_user(), int((request.json or {}).get("index", -1)))
         return jsonify({"ok": True})
 
     @app.route("/api/discover/expand/confirm", methods=["POST"])
     @auth.login_required
     def discover_expand_confirm():
-        if not _own_preview(discover.expand_state()):
-            return jsonify({"error": "Nicht deine Vorschau"}), 403
-        if discover.expand_state().get("running"):
+        account = _discover_user()
+        if discover.expand_state(account).get("running"):
             return jsonify({"error": "Die Suche läuft noch"}), 400
-        picks = discover.confirm()
+        picks = discover.confirm(account)
         if not picks:
             return jsonify({"error": "Keine Vorschläge zum Laden"}), 400
-        job_id, _ = new_job()
-        position = enqueue(job_id, discover.run_download, picks,
-                           auth.current_user()["username"], label="Entdecken")
-        return jsonify({"job_id": job_id, "position": position,
-                        "count": len(picks)})
+        run_id, position = discover.queue_run(
+            picks, auth.current_user()["username"], account)
+        return jsonify({"run_id": run_id, "position": position, "count": len(picks)})
 
     @app.route("/api/discover/run")
     @auth.login_required
     def discover_run():
-        run = discover.run_state()
-        me = auth.current_user()
-        if run and not auth.is_admin() and run.get("user", "").lower() != me["username"].lower():
-            run = {}
-        return jsonify(run)
+        me = None if auth.is_admin() else auth.current_user()["username"]
+        return jsonify({"runs": discover.run_states(me)})
 
     @app.route("/api/discover/playlists", methods=["GET"])
     @auth.login_required

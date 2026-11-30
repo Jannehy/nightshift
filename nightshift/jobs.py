@@ -57,6 +57,13 @@ def queue_status() -> dict:
         }
 
 
+def queued_kwargs() -> list[dict]:
+    """The keyword arguments of the running and the waiting tasks."""
+    with _state_lock:
+        tasks = ([_current] if _current else []) + list(_pending)
+        return [dict(t.get("kwargs") or {}) for t in tasks]
+
+
 def _ensure_worker():
     global _worker_started
     with _worker_lock:
