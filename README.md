@@ -300,9 +300,9 @@ What it does:
   your genre shares: 12 % techno of 1000 songs means 120 techno songs. Deezer
   suggests related artists of your favourites and their top tracks, anything
   already in the library is dropped, and Claude picks what fits your taste.
-  You see the list first, remove what you don't want, then load it: the songs
-  are downloaded in packages of 40 through the normal queue, with one progress
-  bar for the whole run on the start page. Nothing is ever removed again – the
+  One click is all it takes: when the search is through, the songs go into
+  the normal queue by themselves and download in packages of 40, with one
+  progress bar for the whole run on the start page. Nothing is ever removed again – the
   library is meant to grow
 - **AI playlists** – top of a genre, free text ("Sunday morning, calm, a bit of
   jazz"), monthly mix, weekly discoveries, rediscovered favourites, heavy
@@ -321,7 +321,7 @@ $0.10, for 2000 about $1.
 *Settings → Discover → Allow Discover for users* and set their song limit per
 run. Each login works with the Navidrome account of the same name, or with the
 one an admin picks for it under *Settings → Users*. Users only see their own
-profile, preview, rules and playlists; several people can search at the same
+profile, rules and playlists; several people can search at the same
 time, and their downloads queue up one after the other.
 
 **Missing genres.** With a key set, the nightly run also gives every track that

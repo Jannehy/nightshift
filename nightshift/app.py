@@ -899,8 +899,9 @@ def create_app() -> Flask:
         except Exception as e:
             return jsonify({"error": str(e)}), 400
 
-    # Every Navidrome account has its own search and preview, so several
-    # people can look for songs at once; only the downloads queue up.
+    # Every Navidrome account has its own search, so several people can look
+    # for songs at once; only the downloads queue up. The search queues what
+    # it finds by itself. Drop and confirm stay for previews saved by 2.0.0.
     @app.route("/api/discover/expand", methods=["GET"])
     @auth.login_required
     def discover_expand_state():
@@ -914,7 +915,8 @@ def create_app() -> Flask:
         data = request.get_json(silent=True) or {}
         count = max(1, min(int(data.get("count") or 0), _max_songs()))
         fams = data.get("families") or None
-        if not discover.start_expand(_discover_user(), count, fams):
+        if not discover.start_expand(_discover_user(), count, fams,
+                                     requested_by=auth.current_user()["username"]):
             return jsonify({"error": "A search is already running", "code": "search_running"}), 409
         return jsonify({"ok": True})
 

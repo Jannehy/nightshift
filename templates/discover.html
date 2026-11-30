@@ -74,14 +74,14 @@
 
     <section class="card">
       <h2 data-i18n="disc.expand">Bibliothek erweitern</h2>
-      <p class="hint" style="margin-top:-0.5rem;margin-bottom:1rem" data-i18n="disc.expand.hint">Wähle, wie viele neue Songs dazukommen sollen. Sie werden nach deinen Genre-Anteilen aufgeteilt und bleiben dauerhaft in der Bibliothek.</p>
+      <p class="hint" style="margin-top:-0.5rem;margin-bottom:1rem" data-i18n="disc.expand.hint">Wähle, wie viele neue Songs dazukommen sollen. Sie werden nach deinen Genre-Anteilen aufgeteilt, im Hintergrund geladen und bleiben dauerhaft in der Bibliothek.</p>
       <div class="slider-line">
         <input type="range" id="count" min="0" max="5000" step="50" value="500">
         <output id="count-out">500</output>
       </div>
       <div class="split" id="split"></div>
       <div class="actions">
-        <button id="expand-btn" class="primary" data-i18n="disc.expand.go">Vorschläge suchen</button>
+        <button id="expand-btn" class="primary" data-i18n="disc.expand.go">Neue Songs holen</button>
       </div>
       <div class="progress-wrap" id="expand-progress" style="margin-top:1rem">
         <div class="progress-head">
@@ -255,9 +255,12 @@
       // The server logs {k: key, ...}; older previews kept plain text.
       function logLine(l) { return typeof l === "string" ? l : T("disc.log." + l.k, l); }
 
+      let lastRunning = false;
       async function watchExpand() {
         clearTimeout(poll);
         const s = await NS.api("/api/discover/expand" + q());
+        const wasRunning = lastRunning;
+        lastRunning = !!s.running;
         $("expand-log").textContent = "";
         (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", logLine(l))); });
         $("expand-btn").disabled = !!s.running || !aiOn;
@@ -283,8 +286,12 @@
         if (s.picks && s.picks.length) showPicks(s);
         else {
           $("preview").style.display = "none";
-          // Queued songs: the run bar below (#discover-run) takes over.
-          if (s.queued) wrap.className = "progress-wrap";
+          // Queued songs: the run bar below (#discover-run) takes over, and
+          // it should not wait for its next minute to show the new run.
+          if (s.queued) {
+            wrap.className = "progress-wrap";
+            if (wasRunning) document.dispatchEvent(new Event("ns:runs"));
+          }
         }
       }
 

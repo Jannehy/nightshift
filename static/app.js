@@ -136,6 +136,7 @@ NS.watchDiscoverRun = function (root) {
   }
   tick();
   document.addEventListener("ns:lang", tick);
+  document.addEventListener("ns:runs", tick);
 };
 
 NS.applyTheme();

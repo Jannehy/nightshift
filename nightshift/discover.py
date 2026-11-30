@@ -479,7 +479,15 @@ def confirm(user: str) -> list[dict]:
     return picks
 
 
-def start_expand(user: str, count: int, families: list[str] | None = None) -> bool:
+def start_expand(user: str, count: int, families: list[str] | None = None,
+                 requested_by: str | None = None) -> bool:
+    """Searches in the background and queues what it found right away.
+
+    There used to be a preview to go through first. Nobody reads through 500
+    suggestions, and it meant waiting for the search to finish before the
+    downloads could start. `requested_by` is the Nightshift user the
+    downloads run under; `user` is the Navidrome account they are for.
+    """
     with _expand_lock:
         st = _state(user)
         if st.get("running"):
@@ -488,7 +496,8 @@ def start_expand(user: str, count: int, families: list[str] | None = None) -> bo
         st.update(running=True, user=user, count=count, log=[], picks=[], partial=[],
                   started=int(time.time()), error=None, cost=0.0, queued=0,
                   progress=0.0)
-    threading.Thread(target=_run_expand, args=(user, count, families), daemon=True).start()
+    threading.Thread(target=_run_expand, args=(user, count, families, requested_by or user),
+                     daemon=True).start()
     return True
 
 
@@ -569,15 +578,21 @@ def propose(user: str, count: int, families: list[str] | None = None,
     return picks
 
 
-def _run_expand(user, count, families):
+def _run_expand(user, count, families, requested_by):
     say = _say(user)
     try:
         _spent.usd = 0.0
         picks = propose(user, count, families, say=say, progress=_progress(user),
                         taken=lambda: _taken(user), announce=_chosen(user))
+        run_id = None
+        if picks:
+            run_id, _ = queue_run(picks, requested_by, user)
+            say({"k": "queued", "n": len(picks)})
+        else:
+            say({"k": "done", "n": 0})
         with _expand_lock:
-            _state(user).update(picks=picks, cost=round(_spent.usd, 3))
-        say({"k": "done", "n": len(picks)})
+            _state(user).update(picks=[], queued=len(picks), run_id=run_id,
+                                cost=round(_spent.usd, 3))
     except Exception as e:
         with _expand_lock:
             _state(user)["error"] = str(e)
