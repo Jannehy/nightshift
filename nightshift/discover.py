@@ -797,6 +797,13 @@ def run_states(user: str | None = None) -> list[dict]:
             run["stalled"] = run["id"] not in live
             run["waiting"] = not run["stalled"] and not run.get("done_packages") \
                 and not run.get("current")
+            # The package that is running counts in part, so the bar moves
+            # song by song instead of one jump per forty. `checked` in the
+            # file stays the count of finished packages.
+            if run.get("current") and not run["stalled"]:
+                size = int(run.get("current_size") or 0)
+                frac = min(max(float(run.get("current_frac") or 0), 0.0), 1.0)
+                run["checked"] = run.get("checked", 0) + min(int(frac * size), max(size - 1, 0))
         runs.append(run)
     runs.sort(key=lambda r: r.get("started") or 0)
     return runs
@@ -848,14 +855,20 @@ def queue_run(picks: list[dict], requested_by: str, account: str) -> tuple[str, 
 
 
 class _Tap:
-    """Stands in for a job's event queue and keeps the final event."""
+    """Stands in for a job's event queue and keeps the final event.
 
-    def __init__(self, q):
-        self._q, self.last = q, None
+    `on_progress` hears the package's own percentage (0-100), the one its
+    console bar shows.
+    """
+
+    def __init__(self, q, on_progress=None):
+        self._q, self.last, self._on_progress = q, None, on_progress
 
     def put(self, ev, *a, **kw):
         if ev.get("type") in ("done", "error"):
             self.last = ev
+        elif self._on_progress and isinstance(ev.get("progress"), (int, float)):
+            self._on_progress(ev["progress"])
         return self._q.put(ev, *a, **kw)
 
     def __getattr__(self, name):
@@ -867,8 +880,19 @@ def run_chunk(job_id: str, chunk: list[dict], requested_by: str,
     from .jobs import emit, jobs
     from .spotify import run_spotify_download
     started = time.time()
-    _run_update(run_id, current=n, current_started=started)
-    tap = _Tap(jobs[job_id]) if job_id in jobs else None
+    _run_update(run_id, current=n, current_started=started,
+                current_size=len(chunk), current_frac=0.0)
+    last = {"t": 0.0, "frac": 0.0}
+
+    def on_progress(pct):
+        # Written at most every two seconds: forty songs, forty events.
+        frac = min(max(pct / 100.0, 0.0), 1.0)
+        now = time.time()
+        if frac > last["frac"] and now - last["t"] >= 2:
+            last.update(t=now, frac=frac)
+            _run_update(run_id, current_frac=round(frac, 3))
+
+    tap = _Tap(jobs[job_id], on_progress if run_id else None) if job_id in jobs else None
     if tap:
         jobs[job_id] = tap
     loaded = 0
@@ -901,6 +925,7 @@ def run_chunk(job_id: str, chunk: list[dict], requested_by: str,
                 run["missing"] = run.get("missing", 0) + len(chunk) - loaded
                 run["package_times"] = (run.get("package_times") or [])[-9:] + [took]
                 run["current"] = None
+                run["current_frac"] = 0.0
                 if run["done_packages"] >= run.get("packages", 0):
                     run["finished"] = time.time()
                 _write_json(path, run)
