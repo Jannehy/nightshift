@@ -8,14 +8,25 @@ Built to sit next to [Navidrome](https://www.navidrome.org/),
 [Jellyfin](https://jellyfin.org/) or any other media server that reads a plain
 folder of audio files.
 
+**New in 1.10: [Discover](#discover).** Nightshift now reads what you actually
+listen to in Navidrome and grows your library from it – hundreds of new songs
+split by your genres, plus playlists that refresh themselves every week or
+month. The picking is done by Claude; you bring the API key.
+
 ## Screenshots
 
 ![Download page — night shift](docs/screenshots/dunkel.png)
+
+![Discover — listening profile, rules, library growth and AI playlists](docs/screenshots/discover.png)
 
 ![Settings — day shift](docs/screenshots/hell.png)
 
 ## Features
 
+- **Discover (optional, with Claude)** – grow the library by any number of
+  songs, split by the genres you actually listen to, and let Claude build
+  playlists from your Navidrome listening history – a genre top, a mood in
+  your own words, a monthly mix, weekly discoveries. See [Discover](#discover)
 - **Three sources, one box** – paste a Spotify, SoundCloud or YouTube link;
   Nightshift picks the right pipeline (spotDL or yt-dlp) automatically
 - **Sync playlists** – mark a playlist once and the built-in nightly job keeps
@@ -40,10 +51,6 @@ folder of audio files.
   is made. A rename or owner change on a sync playlist is stored in the sync
   entry as well, and deleting a file-based playlist moves its m3u8 into
   `.geloeschte-playlists/` so the next scan does not bring it back
-- **Discover (optional, with Claude)** – grow the library by any number of
-  songs, split by the genres you actually listen to, and let Claude build
-  playlists from your Navidrome listening history – a genre top, a mood in
-  your own words, a monthly mix, weekly discoveries. See [Discover](#discover)
 - **Cookie watch** – Nightshift checks whether the YouTube and SoundCloud
   cookies it was given are still signed in, warns on the start page and can
   send a push, so a dead cookie file does not cost you a night
@@ -67,7 +74,8 @@ kept per user, so two people no longer watch each other's runs.
 
 Both give you the download box with its live log, the iTunes search with
 previews, the sync playlists, the nightly job, and the full server settings —
-in German and English.
+in German and English. Discover is web-only for now; the playlists it builds
+show up in every Navidrome app anyway.
 
 ## Quick start (Docker, recommended)
 
@@ -82,6 +90,8 @@ services:
     volumes:
       - ./config:/config          # config, cookies, sync registry, logs
       - /path/to/your/music:/music
+      # optional, for Discover: Navidrome's data folder, read-only
+      # - /path/to/navidrome/data:/navidrome:ro
     environment:
       - PUID=1000
       - PGID=1000
