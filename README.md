@@ -40,6 +40,10 @@ folder of audio files.
   is made. A rename or owner change on a sync playlist is stored in the sync
   entry as well, and deleting a file-based playlist moves its m3u8 into
   `.geloeschte-playlists/` so the next scan does not bring it back
+- **Discover (optional, with Claude)** – grow the library by any number of
+  songs, split by the genres you actually listen to, and let Claude build
+  playlists from your Navidrome listening history – a genre top, a mood in
+  your own words, a monthly mix, weekly discoveries. See [Discover](#discover)
 - **Cookie watch** – Nightshift checks whether the YouTube and SoundCloud
   cookies it was given are still signed in, warns on the start page and can
   send a push, so a dead cookie file does not cost you a night
@@ -165,6 +169,8 @@ Highlights:
 | `navidrome.*` | Optional Navidrome connection for playlist visibility/ownership |
 | `beets.enabled` | Toggle beets tagging |
 | `notifications.ntfy_url` | ntfy topic for push messages, e.g. cookie warnings (empty = off) |
+| `ai.*` | Claude API key and model, for missing genres and Discover (off by default) |
+| `discover.*` | Navidrome database path, whether regular users may use Discover, their song limit |
 
 ### Cookies that sign out
 
@@ -257,6 +263,61 @@ it is written. Nightshift corrects that after tagging, so `EDM` does not become
 Set `beets.enabled: false` in the settings page or in `config.yaml`. Nothing
 else changes; downloads keep the tags their source provided.
 
+## Discover
+
+The Discover tab reads what you listen to in Navidrome and turns it into new
+music. It is optional and needs two things:
+
+1. **Navidrome's database, read-only.** Play counts and listening history have
+   no API, so mount Navidrome's data folder into the container:
+
+   ```yaml
+       volumes:
+         - /path/to/navidrome/data:/navidrome:ro
+   ```
+
+   The path inside the container is set under *Settings → Discover*
+   (default `/navidrome/navidrome.db`).
+2. **A Claude API key** from [console.anthropic.com](https://console.anthropic.com),
+   entered under *Settings → AI (Claude)*. Give the key a spending limit of its
+   own. Without a key the page still shows your listening profile, and the two
+   playlists that need no AI – *Rediscovered* and *Heavy rotation* – work.
+
+What it does:
+
+- **Listening profile** – plays per genre family, with the artists behind them
+- **Grow the library** – pick a number (up to 5000) and Nightshift splits it by
+  your genre shares: 12 % techno of 1000 songs means 120 techno songs. Deezer
+  suggests related artists of your favourites and their top tracks, anything
+  already in the library is dropped, and Claude picks what fits your taste.
+  You see the list first, remove what you don't want, then load it: the songs
+  are downloaded in packages of 40 through the normal queue, with one progress
+  bar for the whole run on the start page. Nothing is ever removed again – the
+  library is meant to grow
+- **AI playlists** – top of a genre, free text ("Sunday morning, calm, a bit of
+  jazz"), monthly mix, weekly discoveries, rediscovered favourites, heavy
+  rotation. Once, or refreshed every week or month at 06:30. They are written
+  as m3u8 files, imported by Navidrome with a real description, and given to
+  the listener's Navidrome account. Title and description are in the language
+  the page was in when the playlist was created
+- **Your rules** – a short text Claude follows for every selection, e.g.
+  "no carnival or schlager songs, German songs only now and then"
+
+Costs are shown at the bottom of the page. As a rough guide with Claude Opus:
+a playlist of 50 songs about $0.15–0.45, a search for 100 new library songs about
+$0.10, for 2000 about $1.
+
+**Users.** Admins can always use Discover. For regular users switch on
+*Settings → Discover → Allow Discover for users* and set their song limit per
+run. Each login works with the Navidrome account of the same name, or with the
+one an admin picks for it under *Settings → Users*. Users only see their own
+profile, preview, rules and playlists; several people can search at the same
+time, and their downloads queue up one after the other.
+
+**Missing genres.** With a key set, the nightly run also gives every track that
+last.fm left without a genre one from your whitelist, decided by Claude. A
+track Claude cannot place is remembered and not asked about again.
+
 ## How the nightly sync works
 
 Every night (schedule configurable) Nightshift:
@@ -268,7 +329,8 @@ Every night (schedule configurable) Nightshift:
 3. Re-syncs all SoundCloud/YouTube sync playlists via yt-dlp and rewrites
    their m3u8 files
 4. Tidies the genre tags those two sources bring along, so only genres from
-   the whitelist survive
+   the whitelist survive, and – with Claude set up – fills in genres for tracks
+   that still have none
 5. Checks the cookie files and, if one has signed out, says so in the log and
    sends a push
 6. Logs a per-source summary (playlists synced, new tracks) and repeats every
