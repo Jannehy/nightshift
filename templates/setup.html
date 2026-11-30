@@ -117,8 +117,7 @@
           const u = document.getElementById("admin-user").value.trim();
           const p = document.getElementById("admin-pass").value;
           if (!u || p.length < 4) return fail(
-            NS.lang === "de" ? "Benutzername und Passwort (mind. 4 Zeichen) nötig"
-                             : "Username and password (min. 4 chars) required");
+            NS.t("setup.admin.required"));
           return show(2);
         }
         if (step === 2) {

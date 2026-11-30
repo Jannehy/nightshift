@@ -509,6 +509,21 @@
         } catch (e) { /* empty state */ }
       })();
 
+      // ---- Next job ----
+      // A finished run stops the polling. Discover queues one job per
+      // package, so look out for the next one instead of keeping "done" on
+      // screen until the page is reloaded.
+      setInterval(async () => {
+        if (pollTimer || queueTimer || document.hidden) return;
+        try {
+          const dl = await NS.api("/download-log");
+          if (dl.running) return restore(dl, "/download-log");
+          const ni = await NS.api("/nightly-log");
+          if (ni.running) restore(ni, "/nightly-log",
+            () => { nightlyBtn.textContent = NS.t("nightly.running"); });
+        } catch (e) { /* next tick */ }
+      }, 5000);
+
       // ---- Load Navidrome owners ----
       (async () => {
         try {

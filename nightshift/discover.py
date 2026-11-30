@@ -38,6 +38,7 @@ from pathlib import Path
 
 from .config import cfg
 from . import aigenre
+from . import discover_text as T
 
 STATE_DIR = Path("/config/discover")
 PLAYLISTS_FILE = STATE_DIR / "playlists.json"
@@ -64,10 +65,15 @@ FAMILIES = [
     ("R&B/Soul", ["r&b", "soul", "funk", "disco"]),
     ("Reggae", ["reggae", "dancehall", "dub", "ska"]),
     ("Folk", ["folk", "singer-songwriter", "country", "acoustic", "americana"]),
-    ("Klassik & Film", ["classical", "soundtrack", "score", "orchestral"]),
+    ("Classical & Film", ["classical", "soundtrack", "score", "orchestral"]),
     ("Jazz & Blues", ["jazz", "blues"]),
     ("Latin & World", ["latin", "reggaeton", "world", "afro"]),
 ]
+
+
+# Genres that fit no family. Family names are identifiers (stored in
+# playlists); the page and discover_text translate the two that are words.
+OTHER = "Other"
 
 
 def family_of(genres: list[str]) -> str | None:
@@ -76,7 +82,7 @@ def family_of(genres: list[str]) -> str | None:
         for name, words in FAMILIES:
             if any(w in gl for w in words):
                 return name
-    return "Sonstige" if genres else None
+    return OTHER if genres else None
 
 
 # ---------------------------------------------------------------- helpers
@@ -107,6 +113,11 @@ def _read_json(path: Path, default):
         return default
 
 
+# Playlists, history and rules are read, changed and written back from
+# request threads and the queue worker alike.
+_state_lock = threading.RLock()
+
+
 def _write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -120,7 +131,7 @@ _spent = threading.local()
 
 
 def _record_usage(what: str, usage) -> float:
-    cost = usage.input_tokens * 4 / 1e6 + usage.output_tokens * 20 / 1e6
+    cost = aigenre.cost(usage)
     _spent.usd = getattr(_spent, "usd", 0.0) + cost
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with open(USAGE_FILE, "a") as f:
@@ -150,6 +161,16 @@ def _db():
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     conn.execute("PRAGMA query_only=1")
     return conn
+
+
+def db_ready() -> bool:
+    """Navidrome's database is mounted and readable (see docker-compose.yml)."""
+    try:
+        with _db() as db:
+            db.execute("select 1 from user limit 1")
+        return True
+    except Exception:
+        return False
 
 
 def nd_users() -> list[str]:
@@ -228,7 +249,7 @@ def profile(songs: dict[str, dict]) -> list[dict]:
 
 def quotas(prof: list[dict], count: int, top: int = 12) -> dict[str, int]:
     """Split `count` over the top families by their share (largest remainder)."""
-    fams = [p for p in prof if p["family"] != "Sonstige"][:top]
+    fams = [p for p in prof if p["family"] != OTHER][:top]
     total = sum(p["share"] for p in fams) or 1
     raw = {p["family"]: count * p["share"] / total for p in fams}
     out = {f: int(v) for f, v in raw.items()}
@@ -303,7 +324,7 @@ def candidates_for(family: str, seeds: list[str], want: int, known: set[str],
             artists.setdefault(rel["id"], rel["name"])
         if used >= 5 and len(artists) * 4 >= want * 3:
             break
-    progress(f"{family}: {len(artists)} Künstler")
+    progress({"k": "artists", "fam": family, "n": len(artists)})
     pool, seen = [], set(known)
     per_artist = 10 if want > 30 else 6
     for aid, name in list(artists.items()):
@@ -333,14 +354,15 @@ def get_rules(user: str) -> str:
 
 
 def set_rules(user: str, text: str) -> str:
-    text = (text or "").strip()[:RULES_MAX]
-    rules = _read_json(RULES_FILE, {})
-    if text:
-        rules[user.lower()] = text
-    else:
-        rules.pop(user.lower(), None)
-    _write_json(RULES_FILE, rules)
-    return text
+    with _state_lock:
+        text = (text or "").strip()[:RULES_MAX]
+        rules = _read_json(RULES_FILE, {})
+        if text:
+            rules[user.lower()] = text
+        else:
+            rules.pop(user.lower(), None)
+        _write_json(RULES_FILE, rules)
+        return text
 
 
 def _with_rules(prompt: str, user: str | None) -> str:
@@ -500,7 +522,7 @@ def propose(user: str, count: int, families: list[str] | None = None,
     if families:
         prof = [p for p in prof if p["family"] in families]
     split = quotas(prof, count)
-    say("Verteilung: " + ", ".join(f"{f} {n}" for f, n in split.items()))
+    say({"k": "split", "split": ", ".join(f"{f} {n}" for f, n in split.items())})
     known = {track_key(s["artist"], s["title"]) for s in songs.values()}
     known |= set(_read_json(HISTORY_FILE, {}).get("proposed", []))
 
@@ -516,7 +538,7 @@ def propose(user: str, count: int, families: list[str] | None = None,
         pool = candidates_for(fam, seeds, want, known, progress=say)
         progress((step + 0.6) / total)
         if not pool:
-            say(f"{fam}: keine Kandidaten gefunden")
+            say({"k": "none", "fam": fam})
             continue
         rules = get_rules(user)
         if len(pool) <= want and not rules:
@@ -539,7 +561,7 @@ def propose(user: str, count: int, families: list[str] | None = None,
                 "may stay short.\n\nnr\tartist\ttitle\tdeezer_popularity\n" + rows)
             idx, _, _ = _claude_pick(prompt, f"expand:{fam}", user=user)
             chosen = [pool[i] for i in dict.fromkeys(idx) if 0 <= i < len(pool)][:want]
-        say(f"{fam}: {len(chosen)} von {len(pool)} Kandidaten gewählt")
+        say({"k": "chosen", "fam": fam, "n": len(chosen), "of": len(pool)})
         picks += chosen
         known |= {track_key(c["artist"], c["title"]) for c in chosen}
         announce(chosen)
@@ -555,7 +577,7 @@ def _run_expand(user, count, families):
                         taken=lambda: _taken(user), announce=_chosen(user))
         with _expand_lock:
             _state(user).update(picks=picks, cost=round(_spent.usd, 3))
-        say(f"Fertig: {len(picks)} Vorschläge")
+        say({"k": "done", "n": len(picks)})
     except Exception as e:
         with _expand_lock:
             _state(user)["error"] = str(e)
@@ -576,11 +598,12 @@ def drop_pick(user: str, index: int) -> None:
 
 
 def remember(picks: list[dict]) -> None:
-    hist = _read_json(HISTORY_FILE, {})
-    proposed = set(hist.get("proposed", []))
-    proposed |= {track_key(c["artist"], c["title"]) for c in picks}
-    hist["proposed"] = sorted(proposed)
-    _write_json(HISTORY_FILE, hist)
+    with _state_lock:
+        hist = _read_json(HISTORY_FILE, {})
+        proposed = set(hist.get("proposed", []))
+        proposed |= {track_key(c["artist"], c["title"]) for c in picks}
+        hist["proposed"] = sorted(proposed)
+        _write_json(HISTORY_FILE, hist)
 
 
 def _song_dict(hit: dict, deezer_id) -> dict:
@@ -698,7 +721,7 @@ def spotify_songs(picks: list[dict], say=lambda m: None) -> list[dict]:
         if song:
             songs.append(song)
         if i % 50 == 49:
-            say(f"{i + 1}/{len(picks)} nachgeschlagen, {len(songs)} gefunden")
+            say(f"{i + 1}/{len(picks)} looked up, {len(songs)} found")
     return songs
 
 
@@ -838,7 +861,7 @@ def run_chunk(job_id: str, chunk: list[dict], requested_by: str,
         songs = spotify_songs(chunk)
         if not songs:
             if tap:
-                emit(tap, "error", message="Keiner der Songs wurde gefunden")
+                emit(tap, "error", message="None of the songs were found")
             return
         # A save file instead of track links: spotDL takes the metadata as it
         # is and goes straight to downloading (see _deezer_song).
@@ -870,14 +893,9 @@ def run_chunk(job_id: str, chunk: list[dict], requested_by: str,
 
 # ---------------------------------------------------------------- playlists
 
-KINDS = {
-    "genre":      "Top {genre} für dich",
-    "prompt":     "{prompt}",
-    "monthly":    "Dein Monatsmix",
-    "weekly":     "Deine Wochenentdeckungen",
-    "rediscover": "Wiederentdeckt",
-    "rotation":   "Gerade in Dauerschleife",
-}
+KINDS = ("genre", "prompt", "monthly", "weekly", "rediscover", "rotation")
+# Built from the listening data alone - these work without Claude.
+NO_AI_KINDS = ("rediscover", "rotation")
 
 
 def list_playlists(user: str | None = None) -> list[dict]:
@@ -886,33 +904,37 @@ def list_playlists(user: str | None = None) -> list[dict]:
 
 
 def save_playlist(p: dict) -> dict:
-    pls = _read_json(PLAYLISTS_FILE, [])
-    if not p.get("id"):
-        p["id"] = secrets.token_hex(4)
-        p.setdefault("created", int(time.time()))
-        pls.append(p)
-    else:
-        pls = [p if x["id"] == p["id"] else x for x in pls]
-    _write_json(PLAYLISTS_FILE, pls)
-    return p
+    with _state_lock:
+        pls = _read_json(PLAYLISTS_FILE, [])
+        if not p.get("id"):
+            p["id"] = secrets.token_hex(4)
+            p.setdefault("created", int(time.time()))
+            pls.append(p)
+        else:
+            pls = [p if x["id"] == p["id"] else x for x in pls]
+        _write_json(PLAYLISTS_FILE, pls)
+        return p
 
 
 def delete_playlist(pid: str) -> dict | None:
-    pls = _read_json(PLAYLISTS_FILE, [])
-    gone = next((p for p in pls if p["id"] == pid), None)
-    _write_json(PLAYLISTS_FILE, [p for p in pls if p["id"] != pid])
-    if gone:
-        f = Path(cfg.library.music_root) / gone.get("file", "")
-        if gone.get("file") and f.is_file():
-            target = Path(cfg.library.music_root) / ".geloeschte-playlists"
-            target.mkdir(exist_ok=True)
-            (target / ".ndignore").touch()
-            f.replace(target / f.name)
-    return gone
+    with _state_lock:
+        pls = _read_json(PLAYLISTS_FILE, [])
+        gone = next((p for p in pls if p["id"] == pid), None)
+        _write_json(PLAYLISTS_FILE, [p for p in pls if p["id"] != pid])
+        if gone:
+            f = Path(cfg.library.music_root) / gone.get("file", "")
+            if gone.get("file") and f.is_file():
+                target = Path(cfg.library.music_root) / ".geloeschte-playlists"
+                target.mkdir(exist_ok=True)
+                (target / ".ndignore").touch()
+                f.replace(target / f.name)
+        return gone
 
 
 def default_title(p: dict) -> str:
-    return KINDS[p["kind"]].format(genre=p.get("genre", ""), prompt=p.get("prompt", "")[:60])
+    if p["kind"] == "prompt":
+        return p.get("prompt", "")[:60]
+    return T.t(p.get("lang"), "title." + p["kind"], genre=T.family(p.get("lang"), p.get("genre", "")))
 
 
 def due(p: dict, now: float | None = None) -> bool:
@@ -969,18 +991,18 @@ def build(p: dict) -> dict:
         chosen = old[:size * 2]
         random.shuffle(chosen)
         chosen = chosen[:size]
-        note = "Songs, die du früher oft gehört hast und schon lange nicht mehr"
+        note = T.t(p.get("lang"), "note.rediscover")
     elif p["kind"] == "rotation":
         hot = sorted((s for s in songs.values() if s["recent"]),
                      key=lambda s: (-s["recent"], -s["plays"]))
         chosen = hot[:size]
-        note = "Deine meistgehörten Songs der letzten 30 Tage"
+        note = T.t(p.get("lang"), "note.rotation")
     else:
         if p["kind"] == "prompt" and not p.get("families"):
             p["families"] = pick_families(p["prompt"], profile(songs))
         pool = _pool(p, songs)
         if not pool:
-            raise ValueError("Keine passenden Songs in der Bibliothek")
+            raise ValueError("No matching songs in the library")
         rows = "\n".join(
             f"{i}\t{s['artist']}\t{s['title']}\t{s['year'] or ''}\t{'/'.join(s['genres'])}"
             f"\t{s['plays']}\t{s['recent']}\t{s['last']}\t{s['added']}"
@@ -999,8 +1021,8 @@ def build(p: dict) -> dict:
         prompt = (
             f"Build a playlist of exactly {size} songs from my music library.\n{goal}\n"
             "At most 3 songs per artist, no two versions of the same song. Order the songs so "
-            "the playlist flows well. Give a short German title and a one-sentence German "
-            "description, and the nr values in playing order.\n\n"
+            "the playlist flows well. Give a short title and a one-sentence description, "
+            f"both in {T.t(p.get('lang'), 'language')}, and the nr values in playing order.\n\n"
             f"My overall favourites for context:\n{_taste_lines(songs, None, 20)}\n\n"
             "nr\tartist\ttitle\tyear\tgenre\tplays_total\tplays_30d\tlast_played\tadded\n" + rows)
         idx, ai_title, note = _claude_pick(prompt, f"playlist:{p['kind']}", user=p["user"])
@@ -1009,7 +1031,7 @@ def build(p: dict) -> dict:
             title = ai_title
 
     if not chosen:
-        raise ValueError("Keine Songs ausgewählt")
+        raise ValueError("No songs chosen")
     name = p.get("file") or f"ki-{p['id']}.m3u8"
     target = Path(cfg.library.music_root) / name
     with open(target.with_suffix(".tmp"), "w", encoding="utf-8") as f:
@@ -1024,19 +1046,14 @@ def build(p: dict) -> dict:
     return p
 
 
-_AGAIN = {"weekly": "Jede Woche neu", "monthly": "Jeden Monat neu"}
-
-
 def describe(p: dict, note: str) -> str:
     """The text Navidrome shows under the playlist, in place of
     "Auto-imported from '<file>'"."""
     note = (note or "").strip()
     if note and not note.endswith((".", "!", "?", "…")):
         note += "."
-    again = _AGAIN.get(p.get("schedule") or "")
-    tail = (f"{again} zusammengestellt von Nightshift." if again
-            else "Zusammengestellt von Nightshift.")
-    return f"{note} {tail}".strip()
+    sched = p.get("schedule") if p.get("schedule") in ("weekly", "monthly") else "once"
+    return f"{note} {T.t(p.get('lang'), 'by.' + sched)}".strip()
 
 
 def pick_families(prompt: str, prof: list[dict]) -> list[str]:
@@ -1105,7 +1122,8 @@ def run_playlist(job_id: str | None, pid: str):
     try:
         build(p)
         if q:
-            emit(q, "done", message=f"„{p['last_title']}“: {p['last_count']} Songs", progress=100)
+            emit(q, "done", message=f"\u201c{p['last_title']}\u201d: {p['last_count']} songs", progress=100,
+                 title=p["last_title"], count=p["last_count"])
     except Exception as e:
         p.update(last_error=str(e), last_run=int(time.time()))
         save_playlist(p)
@@ -1116,9 +1134,11 @@ def run_playlist(job_id: str | None, pid: str):
 def run_due() -> int:
     """Called by the scheduler: queue every refreshing playlist that is due."""
     from .jobs import enqueue
+    ai = aigenre.available()
     n = 0
     for p in list_playlists():
-        if due(p):
+        # Without Claude only the kinds built from listening data can refresh.
+        if due(p) and (ai or p["kind"] in NO_AI_KINDS):
             enqueue(None, run_playlist, p["id"], label=f"Playlist {p.get('last_title') or p['kind']}")
             n += 1
     return n

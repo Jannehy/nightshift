@@ -61,9 +61,8 @@ def start():
 
 
 def _discover_due():
-    from . import aigenre, discover
-    if aigenre.available():
-        discover.run_due()
+    from . import discover
+    discover.run_due()
 
 
 def reschedule():

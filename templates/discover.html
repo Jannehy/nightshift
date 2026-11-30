@@ -143,8 +143,10 @@
       NS.watchDiscoverRun(document.getElementById("discover-run"));
       const $ = (id) => document.getElementById(id);
       const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+      const fam = (name) => NS.dict["fam." + name] || name;
       const T = (key, vars) => Object.entries(vars || {}).reduce((s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
-      let user = null, prof = [], kind = null, poll = null, rulesFor = null;
+      let user = null, prof = [], kind = null, poll = null, rulesFor = null, aiOn = true;
+      const NO_AI = ["rediscover", "rotation"];
 
       const KINDS = [
         ["genre", "disc.k.genre", "disc.k.genre.d"],
@@ -195,7 +197,7 @@
           const max = prof.length ? prof[0].share : 1;
           prof.slice(0, 12).forEach((p) => {
             const row = el("div", "fam-row");
-            row.appendChild(el("span", "", p.family));
+            row.appendChild(el("span", "", fam(p.family)));
             const bar = el("div", "bar"); const i = el("i"); i.style.width = (p.share / max * 100) + "%"; bar.appendChild(i);
             row.appendChild(bar);
             row.appendChild(el("small", "", (p.share * 100).toFixed(1) + " %"));
@@ -204,9 +206,11 @@
           });
           $("profile-hint").textContent = T("disc.profile.hint", { songs: d.songs.toLocaleString(), untagged: d.untagged.toLocaleString() });
           $("usage").textContent = T("disc.usage", { usd: d.usage_month.toFixed(2) });
-          if (!d.ai) err(NS.t("disc.noai"));
+          aiOn = !!d.ai;
+          err(aiOn ? "" : NS.t(d.admin ? "disc.noai" : "disc.noai.user"));
+          syncCreate();
           const gs = $("pl-genre"); gs.innerHTML = "";
-          prof.filter((p) => p.family !== "Sonstige").forEach((p) => { const o = el("option", "", p.family); o.value = p.family; gs.appendChild(o); });
+          prof.filter((p) => p.family !== "Other").forEach((p) => { const o = el("option", "", fam(p.family)); o.value = p.family; gs.appendChild(o); });
           renderSplit();
           loadPlaylists();
         }
@@ -214,15 +218,15 @@
 
       function renderSplit() {
         const n = +$("count").value; $("count-out").textContent = n.toLocaleString();
-        const fams = prof.filter((p) => p.family !== "Sonstige").slice(0, 12);
+        const fams = prof.filter((p) => p.family !== "Other").slice(0, 12);
         const total = fams.reduce((a, p) => a + p.share, 0) || 1;
         const box = $("split"); box.innerHTML = "";
         fams.forEach((p) => {
           const k = Math.round(n * p.share / total);
           if (!k) return;
-          const c = el("span", "chip"); c.appendChild(el("b", "", k + " ")); c.appendChild(document.createTextNode(p.family)); box.appendChild(c);
+          const c = el("span", "chip"); c.appendChild(el("b", "", k + " ")); c.appendChild(document.createTextNode(fam(p.family))); box.appendChild(c);
         });
-        $("expand-btn").disabled = n === 0;
+        $("expand-btn").disabled = n === 0 || !aiOn;
       }
       $("count").addEventListener("input", renderSplit);
       $("user-sel").addEventListener("change", (e) => { user = e.target.value; loadProfile(); watchExpand(); });
@@ -248,12 +252,15 @@
         } catch (e) { err(e.message); }
       });
 
+      // The server logs {k: key, ...}; older previews kept plain text.
+      function logLine(l) { return typeof l === "string" ? l : T("disc.log." + l.k, l); }
+
       async function watchExpand() {
         clearTimeout(poll);
         const s = await NS.api("/api/discover/expand" + q());
         $("expand-log").textContent = "";
-        (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", l)); });
-        $("expand-btn").disabled = !!s.running;
+        (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", logLine(l))); });
+        $("expand-btn").disabled = !!s.running || !aiOn;
         const wrap = $("expand-progress");
         const pct = Math.round((s.progress || 0) * 100);
         if (s.running) {
@@ -287,7 +294,7 @@
         const box = $("picks"); box.innerHTML = "";
         s.picks.forEach((p, i) => {
           const row = el("div", "pick");
-          const who = el("span", "who", p.artist + " – " + p.title); who.appendChild(el("small", "", p.family));
+          const who = el("span", "who", p.artist + " – " + p.title); who.appendChild(el("small", "", fam(p.family)));
           const rm = el("button", "ghost", "✕"); rm.title = NS.t("disc.expand.drop");
           rm.addEventListener("click", async () => { await NS.api("/api/discover/expand/drop", { method: "POST", body: { index: i, user } }); watchExpand(); });
           row.appendChild(who); row.appendChild(rm); box.appendChild(row);
@@ -309,7 +316,10 @@
         let end = false;
         (d.events || []).forEach((ev) => {
           if (ev.type === "log" && ev.line) target.textContent = ev.line;
-          if (ev.type === "done") { target.textContent = "✓ " + ev.message; end = true; }
+          if (ev.type === "done") {
+            target.textContent = "✓ " + (ev.title ? T("disc.pl.done", { title: ev.title, n: ev.count }) : ev.message);
+            end = true;
+          }
           if (ev.type === "error") { target.textContent = "⚠ " + ev.message; end = true; }
         });
         if (end || d.gone) { if (then) then(); return; }
@@ -330,21 +340,25 @@
           $("f-genre").style.display = k === "genre" ? "" : "none";
           $("f-prompt").style.display = k === "prompt" ? "" : "none";
           $("pl-schedule").value = { monthly: "monthly", weekly: "weekly", rotation: "weekly" }[k] || "once";
+          syncCreate();
         });
         kinds.appendChild(b);
       });
+
+      // Without Claude only the kinds built from listening data can be made.
+      function syncCreate() { $("pl-create").disabled = !aiOn && !NO_AI.includes(kind); }
 
       $("pl-create").addEventListener("click", async () => {
         $("pl-create").disabled = true;
         try {
           const r = await NS.api("/api/discover/playlists", { method: "POST", body: {
-            kind, user, genre: $("pl-genre").value, prompt: $("pl-prompt").value,
+            kind, user, lang: NS.lang, genre: $("pl-genre").value, prompt: $("pl-prompt").value,
             size: +$("pl-size").value, schedule: $("pl-schedule").value } });
           $("pl-status").textContent = NS.t("disc.pl.building");
           loadPlaylists();
           followJob(r.job_id, $("pl-status"), loadPlaylists);
         } catch (e) { $("pl-status").textContent = "⚠ " + e.message; }
-        $("pl-create").disabled = false;
+        syncCreate();
       });
 
       async function loadPlaylists() {

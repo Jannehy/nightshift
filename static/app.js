@@ -59,7 +59,14 @@ const NS = {
     });
     let data = {};
     try { data = await r.json(); } catch (e) { /* empty body */ }
-    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    if (!r.ok) {
+      // A code names a translated text (err.<code>); the server's own words
+      // are English and only the fallback.
+      const key = data.code ? "err." + data.code : null;
+      const e = new Error((key && this.dict[key]) || data.error || `HTTP ${r.status}`);
+      e.code = data.code;
+      throw e;
+    }
     return data;
   },
 };

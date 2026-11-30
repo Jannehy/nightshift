@@ -46,6 +46,18 @@ def available() -> bool:
     return True
 
 
+# Dollars per million tokens (input, output) - for the cost shown on the
+# Discover page and in the nightly log. Haiku's rate holds up to 100K tokens
+# of prompt, far above what one request here sends.
+PRICES = {"opus": (4.0, 20.0), "sonnet": (2.0, 10.0), "haiku": (0.10, 0.50)}
+
+
+def cost(usage) -> float:
+    model = (cfg.path("ai.model") or "claude-opus-5-5").lower()
+    rate_in, rate_out = next((r for k, r in PRICES.items() if k in model), PRICES["opus"])
+    return (usage.input_tokens * rate_in + usage.output_tokens * rate_out) / 1e6
+
+
 def client():
     import anthropic
     return anthropic.Anthropic(api_key=api_key(), max_retries=4)
@@ -103,10 +115,10 @@ def _ask(batch: list[dict], genres: list[str]) -> tuple[dict[int, str], float]:
         output_format=Answer,
     )
     u = resp.usage
-    cost = u.input_tokens * 4 / 1e6 + u.output_tokens * 20 / 1e6
+    spent = cost(u)
     if resp.stop_reason != "end_turn" or resp.parsed_output is None:
         raise RuntimeError(f"Claude stopped with {resp.stop_reason}")
-    return {e.nr: e.genre.strip() for e in resp.parsed_output.tracks}, cost
+    return {e.nr: e.genre.strip() for e in resp.parsed_output.tracks}, spent
 
 
 def fill(log=print, limit: int | None = None, dry_run: bool = False) -> int:
@@ -141,11 +153,11 @@ def fill(log=print, limit: int | None = None, dry_run: bool = False) -> int:
                       hint=", ".join(g for g, _ in by_artist[(it.artist or "").lower()].most_common(3)))
                  for it in chunk]
         try:
-            answer, cost = _ask(batch, genres)
+            answer, spent = _ask(batch, genres)
         except Exception as e:  # one bad batch must not stop the night
             log(f"    ⚠ AI genre batch failed: {e}")
             continue
-        total_cost += cost
+        total_cost += spent
         for i, it in enumerate(chunk):
             path = it.path.decode(errors="replace")
             g = table.get(tagtidy.simplify(answer.get(i, "")), "")

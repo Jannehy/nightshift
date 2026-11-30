@@ -336,6 +336,19 @@ def run_spotify_download(job_id: str, url: str,
         success = False
         total = 0
         done = 0
+        if url.endswith(".spotdl"):
+            # A save file (Discover packages): spotDL goes straight to the
+            # downloads and never prints "Found N songs", so without this the
+            # page had no total and showed no progress until beets.
+            try:
+                with open(url) as _f:
+                    total = len(json.load(_f))
+            except (OSError, ValueError):
+                total = 0
+            if total:
+                found_msg = f"{total} tracks found"
+                emit(q, "status", message=found_msg, total=total, progress=5)
+                log.write(found_msg)
         failed_tracks: list[str] = []
         refused_urls: list[str] = []
         # Anonymous first, cookies only for what that refused. Signed in,

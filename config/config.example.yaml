@@ -85,6 +85,28 @@ notifications:
   # How many days before the expiry date the warning starts
   cookie_warn_days: 14
 
+ai:
+  # Claude, for genres last.fm does not know (nightly step) and for Discover.
+  # Off until a key is set - both can be entered on the settings page.
+  enabled: false
+  # API key from console.anthropic.com (starts with sk-ant-) ...
+  api_key: ""
+  # ... or a file that holds it, if you would rather keep it out of this file
+  api_key_file: ""
+  # claude-opus-5-5 chooses best, claude-sonnet-5-5 costs about half,
+  # claude-haiku-5-5 a fraction
+  model: "claude-opus-5-5"
+
+discover:
+  # Navidrome's database, mounted read-only (see docker-compose.yml): play
+  # counts and listening history have no API
+  navidrome_db: "/navidrome/navidrome.db"
+  # Let regular users (not only admins) use the Discover page. It spends the
+  # Claude budget and adds songs to the library for everyone.
+  allow_users: false
+  # Upper end of the "Grow the library" slider for users (admins: 5000)
+  max_songs_user: 500
+
 logging:
   # Log directory (inside the container: /config/logs)
   dir: "/config/logs"

@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import (Flask, Response, jsonify, redirect, render_template,
                    request, session)
 
-from . import (__version__, aigenre, auth, beetsconf, cookies, discover,
+from . import (__version__, aigenre, auth, beetsconf, cookies, discover, discover_text,
                navidrome, nightly, notify, scheduler, syncreg)
 from .config import DEFAULTS, cfg
 from .downloader import run_ytdlp_download
@@ -782,7 +782,7 @@ def create_app() -> Flask:
         admin may pick any. Users only get in when an admin allowed it."""
         me = auth.current_user()["username"]
         if not auth.is_admin() and not cfg.path("discover.allow_users", False):
-            raise DiscoverDenied("disabled", "Entdecken ist für Benutzer ausgeschaltet", 403)
+            raise DiscoverDenied("disabled", "Discover is turned off for users", 403)
         if auth.is_admin():
             asked = request.args.get("user")
             if not asked and request.method != "GET":
@@ -791,19 +791,25 @@ def create_app() -> Flask:
                 return asked
         account = discover.nd_account(me)
         if not account:
-            raise DiscoverDenied("no_account",
-                                 "Deinem Konto ist noch kein Navidrome-Konto zugeordnet – frag einen Admin.",
-                                 409)
+            raise DiscoverDenied("no_account", "No Navidrome account is set for this login", 409)
         return account
+
+    def _need_db() -> None:
+        # Without Navidrome's database there is no listening profile; say how
+        # to set it up instead of a page of sqlite errors.
+        if not discover.db_ready():
+            raise DiscoverDenied("no_db", "Navidrome's database is not readable", 503)
 
     def _max_songs() -> int:
         if auth.is_admin():
             return 5000
         return max(1, min(int(cfg.path("discover.max_songs_user", 500) or 500), 5000))
 
-    def _discover_ready():
+    def _discover_ready(kind: str | None = None):
+        if kind in discover.NO_AI_KINDS:
+            return None
         if not aigenre.available():
-            return jsonify({"error": "Claude ist nicht eingerichtet (ai.enabled / ai.api_key)"}), 400
+            return jsonify({"error": "Claude is not set up (AI on and an API key in the settings)", "code": "noai"}), 400
         return None
 
     # The listening profile is cached per user and handed to the page with
@@ -850,16 +856,22 @@ def create_app() -> Flask:
             "usage_month": round(discover.usage_this_month(), 2),
             "families": [f for f, _ in discover.FAMILIES],
             "rules": discover.get_rules(user),
+            "admin": auth.is_admin(),
         }
 
     def _warm_profiles() -> None:
         # Right after a (re)start the first visit would otherwise wait for
-        # the database read - several seconds while downloads keep the disk busy.
-        try:
-            for u in discover.nd_users():
-                _refresh_profile(u)
-        except Exception:
-            pass
+        # the database read - several seconds while downloads keep the disk
+        # busy. Kept up every PROFILE_TTL after that: a profile is then always
+        # fresh, and the database pages stay in memory instead of being read
+        # back from disk (or swap) by the first visit of the morning.
+        while True:
+            try:
+                for u in discover.nd_users():
+                    _refresh_profile(u)
+            except Exception:
+                pass
+            time.sleep(PROFILE_TTL)
 
     if cfg.exists:
         start_thread(_warm_profiles)
@@ -868,6 +880,7 @@ def create_app() -> Flask:
     @auth.login_required
     def discover_page():
         try:
+            _need_db()
             initial = _profile_payload(_discover_user())
         except DiscoverDenied as e:
             initial = {"error": str(e), "code": e.code}
@@ -879,6 +892,7 @@ def create_app() -> Flask:
     @auth.login_required
     def discover_profile():
         try:
+            _need_db()
             return jsonify(_profile_payload(_discover_user()))
         except DiscoverDenied:
             raise
@@ -901,7 +915,7 @@ def create_app() -> Flask:
         count = max(1, min(int(data.get("count") or 0), _max_songs()))
         fams = data.get("families") or None
         if not discover.start_expand(_discover_user(), count, fams):
-            return jsonify({"error": "Es läuft schon eine Suche"}), 409
+            return jsonify({"error": "A search is already running", "code": "search_running"}), 409
         return jsonify({"ok": True})
 
     @app.route("/api/discover/expand/drop", methods=["POST"])
@@ -915,10 +929,10 @@ def create_app() -> Flask:
     def discover_expand_confirm():
         account = _discover_user()
         if discover.expand_state(account).get("running"):
-            return jsonify({"error": "Die Suche läuft noch"}), 400
+            return jsonify({"error": "The search is still running", "code": "search_running"}), 400
         picks = discover.confirm(account)
         if not picks:
-            return jsonify({"error": "Keine Vorschläge zum Laden"}), 400
+            return jsonify({"error": "Nothing to load", "code": "no_picks"}), 400
         run_id, position = discover.queue_run(
             picks, auth.current_user()["username"], account)
         return jsonify({"run_id": run_id, "position": position, "count": len(picks)})
@@ -940,27 +954,29 @@ def create_app() -> Flask:
     def discover_playlists():
         user = None if (auth.is_admin() and request.args.get("all")) else _discover_user()
         return jsonify({"playlists": discover.list_playlists(user),
-                        "kinds": list(discover.KINDS)})
+                        "kinds": list(discover.KINDS), "no_ai_kinds": list(discover.NO_AI_KINDS)})
 
     @app.route("/api/discover/playlists", methods=["POST"])
     @auth.login_required
     def discover_playlist_create():
-        if (err := _discover_ready()):
-            return err
         data = request.json or {}
         kind = data.get("kind")
+        if (err := _discover_ready(kind)):
+            return err
         if kind not in discover.KINDS:
-            return jsonify({"error": "Unbekannte Playlist-Art"}), 400
+            return jsonify({"error": "Unknown playlist kind", "code": "bad_kind"}), 400
         if kind == "genre" and not data.get("genre"):
-            return jsonify({"error": "Genre fehlt"}), 400
+            return jsonify({"error": "Choose a genre", "code": "no_genre"}), 400
         if kind == "prompt" and not (data.get("prompt") or "").strip():
-            return jsonify({"error": "Beschreibung fehlt"}), 400
+            return jsonify({"error": "Describe the playlist", "code": "no_prompt"}), 400
         p = {"kind": kind, "user": _discover_user(),
              "genre": data.get("genre") or "",
              "prompt": (data.get("prompt") or "").strip()[:300],
              "title": (data.get("title") or "").strip()[:80],
              "size": max(10, min(int(data.get("size") or 50), 300)),
-             "schedule": data.get("schedule") if data.get("schedule") in ("once", "weekly", "monthly") else "once"}
+             "schedule": data.get("schedule") if data.get("schedule") in ("once", "weekly", "monthly") else "once",
+             # Title and description land in Navidrome: in the page's language.
+             "lang": discover_text.lang_of(data.get("lang"))}
         p = discover.save_playlist(p)
         job_id, _ = new_job()
         enqueue(job_id, discover.run_playlist, p["id"], label="Playlist")
@@ -978,7 +994,7 @@ def create_app() -> Flask:
     def discover_playlist_update(pid):
         p = _own_playlist(pid)
         if not p:
-            return jsonify({"error": "Nicht gefunden"}), 404
+            return jsonify({"error": "Not found", "code": "not_found"}), 404
         data = request.json or {}
         if data.get("schedule") in ("once", "weekly", "monthly"):
             p["schedule"] = data["schedule"]
@@ -989,11 +1005,11 @@ def create_app() -> Flask:
     @app.route("/api/discover/playlists/<pid>/run", methods=["POST"])
     @auth.login_required
     def discover_playlist_run(pid):
-        if (err := _discover_ready()):
-            return err
         p = _own_playlist(pid)
         if not p:
-            return jsonify({"error": "Nicht gefunden"}), 404
+            return jsonify({"error": "Not found", "code": "not_found"}), 404
+        if (err := _discover_ready(p["kind"])):
+            return err
         job_id, _ = new_job()
         position = enqueue(job_id, discover.run_playlist, pid, label="Playlist")
         return jsonify({"job_id": job_id, "position": position})
@@ -1002,7 +1018,7 @@ def create_app() -> Flask:
     @auth.login_required
     def discover_playlist_delete(pid):
         if not _own_playlist(pid):
-            return jsonify({"error": "Nicht gefunden"}), 404
+            return jsonify({"error": "Not found", "code": "not_found"}), 404
         discover.delete_playlist(pid)
         return jsonify({"ok": True})
 
