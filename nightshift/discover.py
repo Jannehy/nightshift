@@ -936,7 +936,7 @@ def build(p: dict) -> dict:
         chosen = old[:size * 2]
         random.shuffle(chosen)
         chosen = chosen[:size]
-        note = "Lange nicht gehörte Lieblinge"
+        note = "Songs, die du früher oft gehört hast und schon lange nicht mehr"
     elif p["kind"] == "rotation":
         hot = sorted((s for s in songs.values() if s["recent"]),
                      key=lambda s: (-s["recent"], -s["plays"]))
@@ -987,8 +987,23 @@ def build(p: dict) -> dict:
     p.update(file=name, last_run=int(time.time()), last_title=title, last_note=note,
              last_count=len(chosen), last_error=None)
     save_playlist(p)
-    _after_write(p, title, str(target))
+    _after_write(p, title, str(target), describe(p, note))
     return p
+
+
+_AGAIN = {"weekly": "Jede Woche neu", "monthly": "Jeden Monat neu"}
+
+
+def describe(p: dict, note: str) -> str:
+    """The text Navidrome shows under the playlist, in place of
+    "Auto-imported from '<file>'"."""
+    note = (note or "").strip()
+    if note and not note.endswith((".", "!", "?", "…")):
+        note += "."
+    again = _AGAIN.get(p.get("schedule") or "")
+    tail = (f"{again} zusammengestellt von Nightshift." if again
+            else "Zusammengestellt von Nightshift.")
+    return f"{note} {tail}".strip()
 
 
 def pick_families(prompt: str, prof: list[dict]) -> list[str]:
@@ -1010,8 +1025,9 @@ def pick_families(prompt: str, prof: list[dict]) -> list[str]:
     return got or names[:4]
 
 
-def _after_write(p: dict, title: str, path: str) -> None:
-    """Tell Navidrome: scan, then hand the playlist to its user."""
+def _after_write(p: dict, title: str, path: str, comment: str = "") -> None:
+    """Tell Navidrome: scan, then hand the playlist to its user and give it
+    its description."""
     from . import navidrome
     scan()
     owner = nd_user_id(p["user"])
@@ -1022,9 +1038,14 @@ def _after_write(p: dict, title: str, path: str) -> None:
                                      "order by created_at limit 1").fetchone()[0]
     except Exception:
         pass
-    if owner and owner != first_admin and navidrome.enabled():
-        threading.Thread(target=navidrome.apply_playlist_settings,
-                         args=(title, owner, path), daemon=True).start()
+    if not navidrome.enabled():
+        return
+
+    def settle():
+        if owner and owner != first_admin:
+            navidrome.apply_playlist_settings(title, owner, path)
+        navidrome.set_comment(title, comment, path)
+    threading.Thread(target=settle, daemon=True).start()
 
 
 def scan() -> bool:

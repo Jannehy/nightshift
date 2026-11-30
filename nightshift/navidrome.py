@@ -167,6 +167,38 @@ def set_owner(token: str, playlist_id: str, owner_id: str):
                 token=token, data={"ownerId": owner_id, "public": False})
 
 
+def set_comment(name: str, comment: str, path: str | None = None) -> tuple[bool, str]:
+    """Gives an imported playlist a real description.
+
+    Navidrome writes "Auto-imported from '<file>'" into every playlist it
+    picks up from an m3u8 and keeps whatever comment the playlist has on
+    later imports, so this is set after each import. Waits for the import
+    like apply_playlist_settings.
+    """
+    if not enabled() or not comment:
+        return True, "skipped"
+    try:
+        token = login()
+    except Exception as e:
+        return False, f"Navidrome login failed: {e}"
+    pl = None
+    for _ in range(int(cfg.navidrome.import_retries)):
+        try:
+            pl = _locate(token, name, path)
+        except Exception:
+            pl = None
+        if pl:
+            break
+        time.sleep(int(cfg.navidrome.import_retry_delay))
+    if not pl:
+        return False, f"Playlist '{name}' not found in Navidrome"
+    try:
+        _req("PUT", f"/api/playlist/{pl['id']}", token=token, data={"comment": comment})
+    except Exception as e:
+        return False, f"Could not set the description of '{name}': {e}"
+    return True, f"Playlist '{name}': description set"
+
+
 def set_visibility(name: str, public: bool,
                    path: str | None = None) -> tuple[bool, str]:
     """Apply a visibility change to an already-imported playlist.
