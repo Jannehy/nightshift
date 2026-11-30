@@ -63,6 +63,16 @@
     </section>
 
     <section class="card">
+      <h2 data-i18n="disc.rules">Deine Vorgaben</h2>
+      <p class="hint" style="margin-top:-0.5rem;margin-bottom:1rem" data-i18n="disc.rules.hint">Claude hält sich bei jeder Auswahl daran: bei neuen Songs für die Bibliothek und bei allen Playlists, die Claude zusammenstellt.</p>
+      <textarea id="rules" class="rules-box" rows="3" maxlength="1000" data-i18n-ph="disc.rules.ph" placeholder="z. B. keine Karnevals- oder Schlagerlieder, deutsche Songs nur selten"></textarea>
+      <div class="actions" style="margin-top:0.8rem">
+        <button id="rules-save" data-i18n="disc.rules.save">Speichern</button>
+        <span class="hint" id="rules-status"></span>
+      </div>
+    </section>
+
+    <section class="card">
       <h2 data-i18n="disc.expand">Bibliothek erweitern</h2>
       <p class="hint" style="margin-top:-0.5rem;margin-bottom:1rem" data-i18n="disc.expand.hint">Wähle, wie viele neue Songs dazukommen sollen. Sie werden nach deinen Genre-Anteilen aufgeteilt und bleiben dauerhaft in der Bibliothek.</p>
       <div class="slider-line">
@@ -134,7 +144,7 @@
       const $ = (id) => document.getElementById(id);
       const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
       const T = (key, vars) => Object.entries(vars || {}).reduce((s, [k, v]) => s.split("{" + k + "}").join(v), NS.t(key));
-      let user = null, prof = [], kind = null, poll = null;
+      let user = null, prof = [], kind = null, poll = null, rulesFor = null;
 
       const KINDS = [
         ["genre", "disc.k.genre", "disc.k.genre.d"],
@@ -178,6 +188,8 @@
             $("user-sel").innerHTML = "";
             d.users.forEach((u) => { const o = el("option", "", u); o.value = u; o.selected = u === user; $("user-sel").appendChild(o); });
           }
+          // Only on a new profile: a language switch must not wipe what is being typed.
+          if (rulesFor !== d.user) { $("rules").value = d.rules || ""; rulesFor = d.user; $("rules-status").textContent = ""; }
           prof = d.profile;
           const box = $("profile"); box.innerHTML = "";
           const max = prof.length ? prof[0].share : 1;
@@ -214,6 +226,18 @@
       }
       $("count").addEventListener("input", renderSplit);
       $("user-sel").addEventListener("change", (e) => { user = e.target.value; loadProfile(); watchExpand(); });
+
+      $("rules-save").addEventListener("click", async () => {
+        $("rules-save").disabled = true;
+        try {
+          const r = await NS.api("/api/discover/rules", { method: "POST", body: { rules: $("rules").value, user } });
+          $("rules").value = r.rules;
+          if (shown) shown.rules = r.rules;
+          $("rules-status").textContent = "✓ " + NS.t("disc.rules.saved");
+        } catch (e) { $("rules-status").textContent = "⚠ " + e.message; }
+        $("rules-save").disabled = false;
+      });
+      $("rules").addEventListener("input", () => { $("rules-status").textContent = ""; });
 
       // ---------------- expand
       $("expand-btn").addEventListener("click", async () => {

@@ -849,6 +849,7 @@ def create_app() -> Flask:
             "ai": aigenre.available(),
             "usage_month": round(discover.usage_this_month(), 2),
             "families": [f for f, _ in discover.FAMILIES],
+            "rules": discover.get_rules(user),
         }
 
     def _warm_profiles() -> None:
@@ -921,6 +922,12 @@ def create_app() -> Flask:
         run_id, position = discover.queue_run(
             picks, auth.current_user()["username"], account)
         return jsonify({"run_id": run_id, "position": position, "count": len(picks)})
+
+    @app.route("/api/discover/rules", methods=["POST"])
+    @auth.login_required
+    def discover_rules():
+        text = discover.set_rules(_discover_user(), (request.get_json(silent=True) or {}).get("rules"))
+        return jsonify({"rules": text})
 
     @app.route("/api/discover/run")
     @auth.login_required

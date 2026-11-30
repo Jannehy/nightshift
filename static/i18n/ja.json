@@ -242,5 +242,10 @@
   "settings.users.nd_auto": "Automatic ({name})",
   "settings.users.nd_none": "None (no account of that name)",
   "disc.denied.disabled": "Discover is turned off for users. An admin can allow it in the settings.",
-  "disc.denied.no_account": "Your login has no Navidrome account yet – ask an admin to set it in the settings under “Users”."
+  "disc.denied.no_account": "Your login has no Navidrome account yet – ask an admin to set it in the settings under “Users”.",
+  "disc.rules": "Your rules",
+  "disc.rules.hint": "Claude follows them for every selection – new songs for the library and all AI playlists.",
+  "disc.rules.ph": "e.g. no carnival or schlager songs, German songs only now and then",
+  "disc.rules.save": "Save",
+  "disc.rules.saved": "Saved"
 }

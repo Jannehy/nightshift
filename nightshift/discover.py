@@ -323,7 +323,37 @@ def candidates_for(family: str, seeds: list[str], want: int, known: set[str],
 
 # ---------------------------------------------------------------- Claude
 
-def _claude_pick(prompt: str, what: str, effort: str = "medium") -> tuple[list[int], str, str]:
+RULES_FILE = STATE_DIR / "rules.json"
+RULES_MAX = 1000
+
+
+def get_rules(user: str) -> str:
+    """The listener's standing rules for Claude ("no carnival songs")."""
+    return _read_json(RULES_FILE, {}).get((user or "").lower(), "")
+
+
+def set_rules(user: str, text: str) -> str:
+    text = (text or "").strip()[:RULES_MAX]
+    rules = _read_json(RULES_FILE, {})
+    if text:
+        rules[user.lower()] = text
+    else:
+        rules.pop(user.lower(), None)
+    _write_json(RULES_FILE, rules)
+    return text
+
+
+def _with_rules(prompt: str, user: str | None) -> str:
+    rules = get_rules(user) if user else ""
+    if not rules:
+        return prompt
+    return ("My standing rules for every selection. They come before everything else below, "
+            "my favourites included - leave out every song that breaks them:\n"
+            f"<rules>\n{rules}\n</rules>\n\n" + prompt)
+
+
+def _claude_pick(prompt: str, what: str, effort: str = "medium",
+                 user: str | None = None) -> tuple[list[int], str, str]:
     from pydantic import BaseModel
 
     class Pick(BaseModel):
@@ -335,7 +365,7 @@ def _claude_pick(prompt: str, what: str, effort: str = "medium") -> tuple[list[i
         model=cfg.path("ai.model") or "claude-opus-5-5",
         max_tokens=16000,
         output_config={"effort": effort},
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": _with_rules(prompt, user)}],
         output_format=Pick,
     )
     _record_usage(what, resp.usage)
@@ -488,23 +518,26 @@ def propose(user: str, count: int, families: list[str] | None = None,
         if not pool:
             say(f"{fam}: keine Kandidaten gefunden")
             continue
-        if len(pool) <= want:
+        rules = get_rules(user)
+        if len(pool) <= want and not rules:
             chosen = pool
         else:
             pool.sort(key=lambda c: -c["rank"])
             pool = pool[:min(len(pool), max(want * 3, 60), 3000)]
             rows = "\n".join(f"{i}\t{c['artist']}\t{c['title']}\t{c['rank']}"
                              for i, c in enumerate(pool))
+            # With rules, fewer songs beat songs that break them.
+            how_many = f"up to {want}" if rules else f"exactly {want}"
             prompt = (
                 f"I want to add {want} new {fam} songs to my music library. These are the "
                 f"{fam} songs I listen to most:\n{_taste_lines(songs, fam)}\n\n"
-                f"Choose exactly {want} songs from the candidate list below that fit my taste "
+                f"Choose {how_many} songs from the candidate list below that fit my taste "
                 "best - the same style, energy and scene as my favourites, not just the most "
                 "popular ones. At most "
                 f"{max(2, want // 15)} songs per artist. Skip covers, karaoke, sped-up/slowed "
                 "re-uploads and obvious duplicates. Return the nr values. Title and description "
                 "may stay short.\n\nnr\tartist\ttitle\tdeezer_popularity\n" + rows)
-            idx, _, _ = _claude_pick(prompt, f"expand:{fam}")
+            idx, _, _ = _claude_pick(prompt, f"expand:{fam}", user=user)
             chosen = [pool[i] for i in dict.fromkeys(idx) if 0 <= i < len(pool)][:want]
         say(f"{fam}: {len(chosen)} von {len(pool)} Kandidaten gewählt")
         picks += chosen
@@ -970,7 +1003,7 @@ def build(p: dict) -> dict:
             "description, and the nr values in playing order.\n\n"
             f"My overall favourites for context:\n{_taste_lines(songs, None, 20)}\n\n"
             "nr\tartist\ttitle\tyear\tgenre\tplays_total\tplays_30d\tlast_played\tadded\n" + rows)
-        idx, ai_title, note = _claude_pick(prompt, f"playlist:{p['kind']}")
+        idx, ai_title, note = _claude_pick(prompt, f"playlist:{p['kind']}", user=p["user"])
         chosen = [pool[i] for i in dict.fromkeys(idx) if 0 <= i < len(pool)][:size]
         if p["kind"] == "prompt" and not p.get("title"):
             title = ai_title

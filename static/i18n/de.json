@@ -242,5 +242,10 @@
   "settings.users.nd_auto": "Automatisch ({name})",
   "settings.users.nd_none": "Keins (kein gleichnamiges Konto)",
   "disc.denied.disabled": "Entdecken ist für Benutzer ausgeschaltet. Ein Admin kann es in den Einstellungen erlauben.",
-  "disc.denied.no_account": "Deinem Konto ist noch kein Navidrome-Konto zugeordnet – frag einen Admin. Er stellt es in den Einstellungen unter „Benutzer“ ein."
+  "disc.denied.no_account": "Deinem Konto ist noch kein Navidrome-Konto zugeordnet – frag einen Admin. Er stellt es in den Einstellungen unter „Benutzer“ ein.",
+  "disc.rules": "Deine Vorgaben",
+  "disc.rules.hint": "Claude hält sich bei jeder Auswahl daran: bei neuen Songs für die Bibliothek und bei allen Playlists, die Claude zusammenstellt.",
+  "disc.rules.ph": "z. B. keine Karnevals- oder Schlagerlieder, deutsche Songs nur selten",
+  "disc.rules.save": "Speichern",
+  "disc.rules.saved": "Gespeichert"
 }

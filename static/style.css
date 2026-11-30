@@ -409,13 +409,13 @@ button.ghost:hover { border-color: var(--accent); color: var(--ink); }
   border-bottom: 1px solid var(--line);
   animation: fade 0.2s ease;
 }
-.pl-editor textarea {
+.rules-box, .pl-editor textarea {
   width: 100%; resize: vertical; font: inherit; font-size: 0.9rem;
   padding: 0.6rem 0.75rem; border-radius: 8px;
   border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
   outline: none;
 }
-.pl-editor textarea:focus { border-color: var(--accent); }
+.rules-box:focus, .pl-editor textarea:focus { border-color: var(--accent); }
 .pl-editor .field { margin-bottom: 0.8rem; }
 .pl-editor .hint { margin: -0.2rem 0 0.8rem; }
 .pl-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
