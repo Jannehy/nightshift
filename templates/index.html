@@ -229,6 +229,10 @@
         const body = line.replace(/^[\s•\-]*\[[^\]]*\]\s*/, "")
                          .replace(/^[\s•\-]+/, "");
         if (/^[^:]{1,40}:\s*\d+\s*$/.test(body)) return "";
+        // A run repairing itself is not a failure: the cookie fallback, an
+        // attempt about to be retried, spotDL's framed traceback. The server
+        // leaves these out of its error count, and so do the apps.
+        if (/^↻|^[|│╰╭┌└─❱]|retrying (those )?with(out)? cookies|attempt \d+ (failed|\/)/i.test(body)) return "";
         // Plain "error" also hides inside words that mean nothing here:
         // a track by "Absolute Terror" turned a clean run red. The word
         // boundary rules those out, the second test puts back the

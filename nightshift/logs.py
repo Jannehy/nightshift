@@ -83,7 +83,7 @@ _ATTEMPT = re.compile(r"attempt \d+ (failed|/)", re.IGNORECASE)
 # Same reasoning for the cookie fallback: "retrying without cookies" is the
 # run repairing itself. Counting the announcement as an error made a run that
 # recovered every single track end with "Errors in this run (2)".
-_RECOVERY = re.compile(r"retrying without cookies", re.IGNORECASE)
+_RECOVERY = re.compile(r"retrying (those )?with(out)? cookies", re.IGNORECASE)
 # The closing statistics: "Playlists failed:     0" is a count, not a failure,
 # and reading it as one turned a clean run into a run with one error.
 _COUNT = re.compile(r"^[^:]{1,40}:\s*\d+\s*$")
