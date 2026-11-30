@@ -97,6 +97,10 @@ DEFAULTS: dict = {
         # Navidrome's database, mounted read-only: play counts and history
         # have no API.
         "navidrome_db": "/navidrome/navidrome.db",
+        # Users (not admins) may use the Discover page - it spends the Claude
+        # budget and fills the library - and how many songs one run may add.
+        "allow_users": False,
+        "max_songs_user": 500,
     },
     "logging": {
         "dir": "/config/logs",

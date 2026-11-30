@@ -154,12 +154,23 @@
       let shown = null;
       async function loadProfile() {
         try {
-          showProfile(await NS.api("/api/discover/profile" + q()));
+          const r = await fetch("/api/discover/profile" + q());
+          showProfile(await r.json());
         } catch (e) { err(e.message); }
       }
 
       function showProfile(d) {
         shown = d;
+        if (d.error) {
+          // Not allowed, or no Navidrome account behind this login: say so
+          // instead of a page full of controls that cannot work.
+          document.querySelectorAll("main > section.card").forEach((c) => { c.style.display = "none"; });
+          err(d.code ? NS.t("disc.denied." + d.code) : d.error);
+          return;
+        }
+        const slider = $("count");
+        slider.max = d.max_songs || 5000;
+        if (+slider.value > +slider.max) slider.value = slider.max;
         {
           user = d.user;
           if (d.users.length > 1) {
@@ -219,6 +230,16 @@
         $("expand-log").textContent = "";
         (s.log || []).slice(-8).forEach((l) => { $("expand-log").appendChild(el("div", "", l)); });
         $("expand-btn").disabled = !!s.running;
+        if (s.busy) {
+          // Someone else's search or preview - theirs to see, not ours.
+          const wrap = $("expand-progress");
+          wrap.className = "progress-wrap active";
+          $("expand-status").textContent = NS.t("disc.expand.busy");
+          $("expand-pct").textContent = ""; $("expand-bar").style.width = "0";
+          $("preview").style.display = "none";
+          if (s.running) poll = setTimeout(watchExpand, 5000);
+          return;
+        }
         const wrap = $("expand-progress");
         const pct = Math.round((s.progress || 0) * 100);
         if (s.running) {

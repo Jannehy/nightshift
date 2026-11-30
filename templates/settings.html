@@ -21,6 +21,9 @@
     }
     .user-form input, .user-form select { flex: 1; min-width: 130px; }
     .role-tag { font-size: 0.7rem; }
+    .nd-account { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem;
+                  font-size: 0.8rem; color: var(--muted); flex-wrap: wrap; }
+    .nd-account select { width: auto; padding: 0.25rem 0.5rem; font-size: 0.8rem; }
   </style>
 </head>
 <body>
@@ -128,6 +131,10 @@
         ["discover", "settings.section.discover", [
           ["navidrome_db", "text", "settings.field.navidrome_db", null,
            "settings.hint.navidrome_db"],
+          ["allow_users", "check", "settings.field.discover_allow_users", null,
+           "settings.hint.discover_allow_users"],
+          ["max_songs_user", "number", "settings.field.discover_max_songs", null,
+           "settings.hint.discover_max_songs"],
         ]],
       ];
 
@@ -334,6 +341,7 @@
         userErr.style.display = "none";
         userList.innerHTML = "";
         const data = await NS.api("/api/users");
+        const accounts = data.navidrome_accounts || [];
         (data.users || []).forEach((u) => {
           const row = document.createElement("div");
           row.className = "list-item";
@@ -342,6 +350,39 @@
           const b = document.createElement("b");
           b.textContent = u.username;
           meta.appendChild(b);
+          // Which Navidrome account the Discover page uses for this login.
+          // "Automatic" means the account of the same name, if there is one.
+          if (accounts.length) {
+            const nd = document.createElement("label");
+            nd.className = "nd-account";
+            const cap = document.createElement("span");
+            cap.dataset.i18n = "settings.users.navidrome";
+            nd.appendChild(cap);
+            const sel = document.createElement("select");
+            const auto = document.createElement("option");
+            auto.value = "";
+            auto.textContent = u.navidrome_effective && !u.navidrome_user
+              ? NS.t("settings.users.nd_auto").replace("{name}", u.navidrome_effective)
+              : NS.t("settings.users.nd_none");
+            sel.appendChild(auto);
+            accounts.forEach((a) => {
+              const o = document.createElement("option");
+              o.value = a; o.textContent = a;
+              o.selected = (u.navidrome_user || "").toLowerCase() === a.toLowerCase();
+              sel.appendChild(o);
+            });
+            sel.addEventListener("change", async () => {
+              try {
+                await NS.api("/api/users/navidrome", { method: "POST",
+                  body: { username: u.username, navidrome_user: sel.value } });
+                loadUsers();
+              } catch (e) {
+                userErr.textContent = e.message; userErr.style.display = "";
+              }
+            });
+            nd.appendChild(sel);
+            meta.appendChild(nd);
+          }
           row.appendChild(meta);
 
           const right = document.createElement("div");

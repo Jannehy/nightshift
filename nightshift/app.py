@@ -143,6 +143,8 @@ def create_app() -> Flask:
         return jsonify({"user": auth.current_user(),
                         "is_admin": auth.is_admin(),
                         "sync_enabled": syncreg.sync_enabled(),
+                        "discover_allowed": auth.is_admin() or bool(
+                            cfg.path("discover.allow_users", False)),
                         "navidrome_enabled": navidrome.enabled(),
                         "nightly_schedule": cfg.nightly.schedule,
                         "language": cfg.server.language,
@@ -573,7 +575,24 @@ def create_app() -> Flask:
     @app.route("/api/users", methods=["GET"])
     @auth.admin_required
     def users_list():
-        return jsonify({"users": auth.list_users()})
+        users = auth.list_users()
+        try:
+            accounts = discover.nd_users()
+        except Exception:
+            accounts = []
+        for u in users:
+            if accounts:
+                u["navidrome_effective"] = discover.nd_account(u["username"])
+        return jsonify({"users": users, "navidrome_accounts": accounts})
+
+    @app.route("/api/users/navidrome", methods=["POST"])
+    @auth.admin_required
+    def users_navidrome():
+        data = request.json or {}
+        ok, msg = auth.set_navidrome_user(data.get("username") or "",
+                                          (data.get("navidrome_user") or "").strip())
+        return (jsonify({"ok": True}) if ok
+                else (jsonify({"error": msg}), 400))
 
     @app.route("/api/users", methods=["POST"])
     @auth.admin_required
@@ -749,13 +768,41 @@ def create_app() -> Flask:
     # ------------------------------------------------------------------
     # Discover: grow the library, AI playlists
     # ------------------------------------------------------------------
+    class DiscoverDenied(Exception):
+        def __init__(self, code: str, message: str, status: int):
+            super().__init__(message)
+            self.code, self.status = code, status
+
+    @app.errorhandler(DiscoverDenied)
+    def _discover_denied(e):
+        return jsonify({"error": str(e), "code": e.code}), e.status
+
     def _discover_user() -> str:
-        """Whose profile: one's own; an admin may name any Navidrome user."""
+        """Whose profile: the Navidrome account behind one's own login; an
+        admin may pick any. Users only get in when an admin allowed it."""
         me = auth.current_user()["username"]
-        asked = request.args.get("user")
-        if not asked and request.method != "GET":
-            asked = (request.get_json(silent=True) or {}).get("user")
-        return asked if asked and auth.is_admin() else me
+        if not auth.is_admin() and not cfg.path("discover.allow_users", False):
+            raise DiscoverDenied("disabled", "Entdecken ist für Benutzer ausgeschaltet", 403)
+        if auth.is_admin():
+            asked = request.args.get("user")
+            if not asked and request.method != "GET":
+                asked = (request.get_json(silent=True) or {}).get("user")
+            if asked:
+                return asked
+        account = discover.nd_account(me)
+        if not account:
+            raise DiscoverDenied("no_account",
+                                 "Deinem Konto ist noch kein Navidrome-Konto zugeordnet – frag einen Admin.",
+                                 409)
+        return account
+
+    def _max_songs() -> int:
+        if auth.is_admin():
+            return 5000
+        return max(1, min(int(cfg.path("discover.max_songs_user", 500) or 500), 5000))
+
+    def _own_preview(state: dict) -> bool:
+        return auth.is_admin() or (state.get("user") or "").lower() == _discover_user().lower()
 
     def _discover_ready():
         if not aigenre.available():
@@ -801,6 +848,7 @@ def create_app() -> Flask:
         return {
             **data,
             "users": discover.nd_users() if auth.is_admin() else [user],
+            "max_songs": _max_songs(),
             "ai": aigenre.available(),
             "usage_month": round(discover.usage_this_month(), 2),
             "families": [f for f, _ in discover.FAMILIES],
@@ -823,6 +871,8 @@ def create_app() -> Flask:
     def discover_page():
         try:
             initial = _profile_payload(_discover_user())
+        except DiscoverDenied as e:
+            initial = {"error": str(e), "code": e.code}
         except Exception:
             initial = None  # the page asks again and shows the error
         return render_template("discover.html", initial_profile=initial)
@@ -832,13 +882,19 @@ def create_app() -> Flask:
     def discover_profile():
         try:
             return jsonify(_profile_payload(_discover_user()))
+        except DiscoverDenied:
+            raise
         except Exception as e:
             return jsonify({"error": str(e)}), 400
 
     @app.route("/api/discover/expand", methods=["GET"])
     @auth.login_required
     def discover_expand_state():
-        return jsonify(discover.expand_state())
+        state = discover.expand_state()
+        # One search at a time for everybody; users only see their own.
+        if not _own_preview(state):
+            return jsonify({"running": state.get("running", False), "busy": True})
+        return jsonify(state)
 
     @app.route("/api/discover/expand", methods=["POST"])
     @auth.login_required
@@ -846,21 +902,33 @@ def create_app() -> Flask:
         if (err := _discover_ready()):
             return err
         data = request.get_json(silent=True) or {}
-        count = max(1, min(int(data.get("count") or 0), 5000))
+        count = max(1, min(int(data.get("count") or 0), _max_songs()))
         fams = data.get("families") or None
-        if not discover.start_expand(_discover_user(), count, fams):
+        account = _discover_user()
+        state = discover.expand_state()
+        # Only one preview exists; a user's search must not wipe someone
+        # else's. An admin may replace it.
+        if (state.get("picks") and not auth.is_admin()
+                and (state.get("user") or "").lower() != account.lower()):
+            return jsonify({"error": "Gerade wartet die Vorschau eines anderen Nutzers – "
+                                     "versuch es später noch einmal"}), 409
+        if not discover.start_expand(account, count, fams):
             return jsonify({"error": "Es läuft schon eine Suche"}), 409
         return jsonify({"ok": True})
 
     @app.route("/api/discover/expand/drop", methods=["POST"])
     @auth.login_required
     def discover_expand_drop():
+        if not _own_preview(discover.expand_state()):
+            return jsonify({"error": "Nicht deine Vorschau"}), 403
         discover.drop_pick(int((request.json or {}).get("index", -1)))
         return jsonify({"ok": True})
 
     @app.route("/api/discover/expand/confirm", methods=["POST"])
     @auth.login_required
     def discover_expand_confirm():
+        if not _own_preview(discover.expand_state()):
+            return jsonify({"error": "Nicht deine Vorschau"}), 403
         if discover.expand_state().get("running"):
             return jsonify({"error": "Die Suche läuft noch"}), 400
         picks = discover.confirm()
@@ -914,8 +982,8 @@ def create_app() -> Flask:
 
     def _own_playlist(pid):
         p = next((x for x in discover.list_playlists() if x["id"] == pid), None)
-        if not p or (p["user"].lower() != auth.current_user()["username"].lower()
-                     and not auth.is_admin()):
+        if not p or (not auth.is_admin()
+                     and p["user"].lower() != _discover_user().lower()):
             return None
         return p
 

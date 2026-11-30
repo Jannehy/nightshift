@@ -67,8 +67,28 @@ def has_users() -> bool:
 
 def list_users() -> list[dict]:
     """Without password hashes – for the management UI."""
-    return [{"username": u["username"], "role": u.get("role", "user")}
+    return [{"username": u["username"], "role": u.get("role", "user"),
+             "navidrome_user": u.get("navidrome_user", "")}
             for u in _load()]
+
+
+def get_user(username: str) -> dict | None:
+    return next((u for u in _load()
+                 if u["username"].lower() == (username or "").lower()), None)
+
+
+def set_navidrome_user(username: str, navidrome_user: str) -> tuple[bool, str]:
+    """Which Navidrome account a user's Discover page works with ("" = by name)."""
+    users = _load()
+    for u in users:
+        if u["username"].lower() == (username or "").lower():
+            if navidrome_user:
+                u["navidrome_user"] = navidrome_user
+            else:
+                u.pop("navidrome_user", None)
+            _save(users)
+            return True, "Saved"
+    return False, "User not found"
 
 
 def create_user(username: str, password: str, role: str = "user") -> tuple[bool, str]:

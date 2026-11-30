@@ -153,6 +153,20 @@ def nd_users() -> list[str]:
             (cfg.navidrome.username,))]
 
 
+def nd_account(username: str) -> str | None:
+    """The Navidrome account behind a Nightshift user.
+
+    Set by an admin in the user list; without that, a Navidrome account of the
+    same name (case ignored). None when there is neither - the Discover page
+    then says so instead of guessing.
+    """
+    from . import auth
+    accounts = nd_users()
+    u = auth.get_user(username) or {}
+    want = (u.get("navidrome_user") or username or "").lower()
+    return next((a for a in accounts if a.lower() == want), None)
+
+
 def nd_user_id(name: str) -> str | None:
     with _db() as db:
         r = db.execute("select id from user where lower(user_name)=lower(?)", (name,)).fetchone()
