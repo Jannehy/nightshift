@@ -10,14 +10,21 @@ of this library on 02.10.2026 found 6063 tracks whose .lrc sat there unread
 while Navidrome showed the flat USLT text. A track is asked about only when
 one of the three is missing.
 
-Providers are tried in order and the first synced hit wins; if nothing synced
-exists, plain text still fills the USLT frame. A miss leaves the file alone —
-half a lyric is worse than none.
+Lrclib is asked first and directly, with the track's length: it is the one
+provider that tells recordings of the same song apart. Searched by name only,
+an extended mix and its radio edit got the same lyric - on a 6:53 single every
+line ran almost five minutes early. The other providers still match by name,
+so their hits must fit the track's length too. If nothing synced fits, plain
+text still fills the USLT frame. A miss leaves the file alone - half a lyric
+is worse than none.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -33,9 +40,17 @@ try:
 except ImportError:                                   # pragma: no cover
     EasyID3 = ID3 = SYLT = USLT = MP3 = None
 
+from . import __version__
 from .config import cfg
 
 PROVIDERS = ["Lrclib", "Musixmatch", "NetEase"]
+# Asked after Lrclib's own lookup by length; they only know names.
+OTHER_PROVIDERS = ["Musixmatch", "NetEase"]
+
+LRCLIB = "https://lrclib.net/api"
+USER_AGENT = f"Nightshift/{__version__} (https://github.com/Jannehy/nightshift)"
+# Lrclib itself matches lengths within two seconds.
+DURATION_SLACK = 2.0
 
 # The providers are free services; a short pause keeps a library-wide run from
 # looking like an attack.
@@ -110,13 +125,88 @@ def _embed(path: Path, text: str,
         pass
 
 
-def _artist_title(path: Path) -> tuple[str, str]:
+def _tags(path: Path) -> tuple[str, str, str]:
+    """Artist, title and album."""
     try:
         tags = EasyID3(path)
         return (tags.get("artist", [""])[0] or "",
-                tags.get("title", [""])[0] or "")
+                tags.get("title", [""])[0] or "",
+                tags.get("album", [""])[0] or "")
     except Exception:
-        return "", ""
+        return "", "", ""
+
+
+def _duration(path: Path) -> float | None:
+    try:
+        length = MP3(path).info.length
+        return length if length > 0 else None
+    except Exception:
+        return None
+
+
+def _fits(lrc: str, duration: float | None) -> bool:
+    """Whether a synced lyric can belong to a recording of this length.
+
+    It must not run past the end, and it must not stop in the first half -
+    that is the lyric of a shorter edit. Lrclib's own entries are checked
+    too: one for the 6:53 single above carried the 2:33 remix's lyric, its
+    last line at 2:19.
+    """
+    if not duration:
+        return True
+    marks = _marks(lrc)
+    if not marks:
+        return False
+    last = marks[-1][1] / 1000
+    return duration * 0.5 <= last <= duration + DURATION_SLACK
+
+
+def _lrclib_get(endpoint: str, params: dict):
+    url = f"{LRCLIB}/{endpoint}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.load(response)
+    except Exception:
+        return None
+
+
+def _same_title(a: str, b: str) -> bool:
+    def norm(s: str) -> str:
+        return re.sub(r"\W+", "", (s or "").casefold())
+    return norm(a) == norm(b)
+
+
+def _lrclib(artist: str, title: str, album: str,
+            duration: float) -> tuple[str | None, str | None]:
+    """(synced, plain) from Lrclib for this very recording, by its length.
+
+    Its exact lookup first, then every search hit with the same title and
+    about the same length - by title only, since the right entry may sit
+    under another name (the 6:53 single's under "74185# - Topic") - the
+    artist's own first. Each synced one is checked with _fits.
+    """
+    # spotDL writes several artists into one tag, split by "/".
+    first = artist.split("/")[0].strip()
+    params = {"artist_name": first, "track_name": title,
+              "duration": round(duration)}
+    if album:
+        params["album_name"] = album
+    candidates = []
+    hit = _lrclib_get("get", params)
+    if isinstance(hit, dict):
+        candidates.append(hit)
+    found = _lrclib_get("search", {"track_name": title})
+    if isinstance(found, list):
+        near = [c for c in found if isinstance(c, dict)
+                and _same_title(c.get("trackName", ""), title)
+                and abs((c.get("duration") or 0) - duration) <= DURATION_SLACK]
+        near.sort(key=lambda c: first.casefold() not in (c.get("artistName") or "").casefold())
+        candidates += near
+    synced = next((c["syncedLyrics"] for c in candidates
+                   if c.get("syncedLyrics") and _fits(c["syncedLyrics"], duration)), None)
+    plain = next((c["plainLyrics"] for c in candidates if c.get("plainLyrics")), None)
+    return synced, plain
 
 
 def fetch(paths: Iterable[str] | None = None, *, force: bool = False,
@@ -161,25 +251,33 @@ def fetch(paths: Iterable[str] | None = None, *, force: bool = False,
                 result["synced"] += 1
                 continue
 
-        artist, title = _artist_title(path)
+        artist, title, album = _tags(path)
         if not artist or not title:
             result["missing"] += 1
             continue
+        duration = _duration(path)
         query = f"{title} {artist}"
         try:
-            found = syncedlyrics.search(query, synced_only=True,
-                                        providers=PROVIDERS)
-            if found and _is_synced(found):
+            synced, plain = (_lrclib(artist, title, album, duration)
+                             if duration else (None, None))
+            if not synced:
+                found = syncedlyrics.search(
+                    query, synced_only=True,
+                    providers=OTHER_PROVIDERS if duration else PROVIDERS)
+                if found and _is_synced(found) and _fits(found, duration):
+                    synced = found
+            if synced:
                 if needs_lrc:
-                    sidecar.write_text(found, encoding="utf-8")
+                    sidecar.write_text(synced, encoding="utf-8")
                 if needs_uslt or needs_sylt:
-                    _embed(path, _plain(found), _marks(found))
+                    _embed(path, _plain(synced), _marks(synced))
                 result["synced"] += 1
             elif needs_uslt:
-                found = syncedlyrics.search(query, plain_only=True,
-                                            providers=PROVIDERS)
-                if found:
-                    _embed(path, found)
+                if not plain:
+                    plain = syncedlyrics.search(query, plain_only=True,
+                                                providers=PROVIDERS)
+                if plain:
+                    _embed(path, plain)
                     result["plain"] += 1
                 else:
                     result["missing"] += 1
