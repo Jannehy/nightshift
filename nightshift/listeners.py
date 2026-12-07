@@ -1,8 +1,8 @@
 """Spotify's monthly listeners for an artist in the library (Musik app).
 
 Spotify shows the number on every artist page, but no API hands it out.
-The page's link preview carries it ("Artist · 28.4M monthly listeners.",
-the text a messenger shows). Asked when the app opens an artist page,
+The page's link preview carries it (on the German page exactly:
+"Künstler*in · 175.768 monatliche Hörer*innen.", the text a messenger shows). Asked when the app opens an artist page,
 kept for a week.
 
 Which Spotify artist: most files Nightshift loaded carry their Spotify
@@ -147,22 +147,28 @@ def _from_search(name: str) -> str | None:
 
 
 def _count(text: str) -> int | None:
+    """"Künstler*in · 175.768 monatliche Hörer*innen." - the German page has
+    the exact number below a million ("28,4 Mio." above), the English one
+    only "175.8K monthly listeners"."""
+    m = re.search(r"([\d.,]+)\s*(Mio\.|Mrd\.)?\s+monatliche", text)
+    if m:
+        number, unit = m.group(1), m.group(2)
+        if unit:
+            # "28,4 Mio." - Spotify rounds from a million on.
+            value = float(number.replace(".", "").replace(",", "."))
+            return int(round(value * (1e6 if unit == "Mio." else 1e9)))
+        return int(number.replace(".", ""))
     m = re.search(r"([\d.,]+)\s*([KMB]?)\s+monthly listeners?", text)
     if not m:
         return None
-    number, unit = m.group(1), m.group(2)
-    if unit:
-        value = float(number.replace(",", ""))
-        return int(round(value * {"K": 1e3, "M": 1e6, "B": 1e9}[unit]))
-    return int(re.sub(r"[.,]", "", number))
+    value = float(m.group(1).replace(",", ""))
+    return int(round(value * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m.group(2)]))
 
 
-def _listeners(spotify_id: str) -> tuple[int | None, str | None]:
-    page = _get(f"https://open.spotify.com/artist/{spotify_id}")
+def _listeners(spotify_id: str) -> int | None:
+    page = _get(f"https://open.spotify.com/intl-de/artist/{spotify_id}")
     m = re.search(r'<meta property="og:description" content="([^"]*)"', page)
-    text = html.unescape(m.group(1)) if m else ""
-    m = re.search(r"([\d.,]+\s*[KMB]?)\s+monthly listeners?", text)
-    return _count(text), (m.group(1).replace(" ", "") if m else None)
+    return _count(html.unescape(m.group(1))) if m else None
 
 
 def lookup(artist_id: str, name: str) -> dict:
@@ -170,18 +176,14 @@ def lookup(artist_id: str, name: str) -> dict:
     entry = _load().get(key)
     now = time.time()
     if entry and now - entry.get("at", 0) < (WEEK if entry.get("listeners") is not None else MISS):
-        return {"listeners": entry.get("listeners"), "text": entry.get("text"),
-                "spotify": entry.get("spotify")}
+        return {"listeners": entry.get("listeners"), "spotify": entry.get("spotify")}
     spotify_id = (entry or {}).get("spotify") or _from_files(artist_id, name) or _from_search(name)
-    listeners = text = None
+    listeners = None
     if spotify_id:
         try:
-            listeners, text = _listeners(spotify_id)
+            listeners = _listeners(spotify_id)
         except Exception:
             # Spotify away for a moment: what there was, without storing.
-            if entry:
-                return {"listeners": entry.get("listeners"), "text": entry.get("text"),
-                        "spotify": spotify_id}
-            return {"listeners": None, "text": None, "spotify": spotify_id}
-    _store(key, {"at": now, "spotify": spotify_id, "listeners": listeners, "text": text})
-    return {"listeners": listeners, "text": text, "spotify": spotify_id}
+            return {"listeners": (entry or {}).get("listeners"), "spotify": spotify_id}
+    _store(key, {"at": now, "spotify": spotify_id, "listeners": listeners})
+    return {"listeners": listeners, "spotify": spotify_id}
