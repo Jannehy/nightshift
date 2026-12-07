@@ -137,6 +137,17 @@ def create_app() -> Flask:
         session.pop("user", None)
         return jsonify({"ok": True})
 
+    @app.route("/api/artist-listeners")
+    @auth.login_required
+    def api_artist_listeners():
+        """Spotify's monthly listeners for a Navidrome artist (Musik app)."""
+        from . import listeners
+        artist_id = (request.args.get("id") or "").strip()
+        name = (request.args.get("name") or "").strip()
+        if not artist_id or not name:
+            return jsonify({"error": "id and name are required"}), 400
+        return jsonify(listeners.lookup(artist_id, name))
+
     @app.route("/api/me")
     @auth.login_required
     def api_me():
