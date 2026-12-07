@@ -771,6 +771,10 @@ def _handle_playlist(q, log: LiveLog, url: str,
             log.write(msg)
         except OSError:
             unique = pl_title
+    # Downloaded once before and unlocked since: Navidrome takes the new
+    # list again (oneshot).
+    from . import oneshot
+    oneshot.relock(newest)
     _ensure_playlist_directive(newest, pl_title)
 
     emit(q, "status", message="Navidrome: applying playlist visibility …", progress=98)

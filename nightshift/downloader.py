@@ -154,6 +154,10 @@ def write_m3u_for_dirs(dirs: list[Path],
         tracks = sorted({m for m in members if m in homes})
         if not tracks:
             continue
+        # A set downloaded once and unlocked since: Navidrome takes the new
+        # list again (oneshot).
+        from . import oneshot
+        oneshot.relock(str(m3u))
         with open(m3u, "w", encoding="utf-8") as f:
             f.write("#EXTM3U\n")
             f.write(f"#PLAYLIST:{display_name or d.name}\n")

@@ -1118,7 +1118,8 @@ def pick_families(prompt: str, prof: list[dict]) -> list[str]:
 def _after_write(p: dict, title: str, path: str, comment: str = "") -> None:
     """Tell Navidrome: scan, then hand the playlist to its user and give it
     its description."""
-    from . import navidrome
+    from . import navidrome, oneshot
+    oneshot.relock(path)
     scan()
     owner = nd_user_id(p["user"])
     first_admin = None

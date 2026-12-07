@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from .config import cfg
 from .jobs import enqueue
@@ -56,8 +57,24 @@ def start():
         max_instances=1,
         coalesce=True,
     )
+    # Playlists downloaded once become editable; deleted ones stay deleted.
+    _scheduler.add_job(
+        _oneshot,
+        IntervalTrigger(minutes=15),
+        id="oneshot",
+        max_instances=1,
+        coalesce=True,
+    )
     _scheduler.start()
     return _scheduler
+
+
+def _oneshot():
+    from . import oneshot
+    try:
+        oneshot.run()
+    except Exception as e:
+        print(f"One-time playlists: pass failed – {e}")
 
 
 def _discover_due():
