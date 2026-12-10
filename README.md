@@ -260,6 +260,12 @@ through beets, so Nightshift checks the tag itself: it matches the value
 against the list regardless of spacing, case and punctuation, then falls back
 to the parts of a keyword list, and drops what it cannot place.
 
+A SoundCloud or YouTube set by several artists is not an album. Each of its
+tracks becomes a single of its own artist, and the set lives on as the
+playlist. Before 2.2 such a set showed up as one album named after the
+playlist, by "Various Artists", and Navidrome split it again by upload year.
+A set by one artist stays together as that artist's album.
+
 Edit the file to your taste — add a genre, remove one — and the change takes
 effect on the next download. No restart needed.
 

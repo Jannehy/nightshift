@@ -8,13 +8,21 @@ hundred tracks, titles that repeat the artist name, and promo prefixes.
 Three corrections, all of them conservative:
 
 * the album artist is taken from the music, not from the platform: a folder
-  whose tracks all name the same artist gets that artist, everything else is
-  a compilation and gets Various Artists. Whatever stood there before was the
-  owner of the playlist – "SoundCloud", ".", or a person like "Ethan Lewis"
-  who merely put the set together,
+  whose tracks all name the same artist gets that artist. Whatever stood
+  there before was the owner of the playlist – "SoundCloud", ".", or a person
+  like "Ethan Lewis" who merely put the set together,
+* a track from a set with several artists is a single of its own artist, not
+  a track on an album named after the playlist. The set as a whole is what the
+  playlist file is for. As one album it showed up as "Your Mix 2" by Various
+  Artists – and not even once: the album name came from the playlist, the
+  year from each upload, and Navidrome splits an album by year, so one mix
+  became fifteen albums. A track downloaded on its own gets its title as the
+  album, too, instead of none,
 * a leading "<artist> - " is removed from the title, but only when the prefix
   really is the artist tag, so "The Boy Is Mine feat. Rosalie - James Mac"
-  stays as it is,
+  stays as it is. So are promo labels in brackets at either end – "[FREE DL]
+  Summer Jam", "Aerea (Free Download)" – now that the title also names the
+  single,
 * the genre is checked against the whitelist beets already uses, because on
   those platforms it is a free text box: people put subgenres in it, the name
   of their DJ controller, a list of thirty keywords, or "internet". What
@@ -52,6 +60,15 @@ PROMO = re.compile(
     r"\s*(?:[\])]\s*)?[:|\-–]\s*",
     re.IGNORECASE,
 )
+
+# The same labels as a bracket of their own, at the start or the end:
+# "[FREE DL] Summer Jam", "Aerea [Javivda Rework] (FREE DL)". Only a bracket
+# that holds nothing but the label goes; "[Javivda Rework]" is part of the
+# title.
+PROMO_WORDS = r"(?:free\s*(?:dl|download)|premiere|exclusive|out\s*now|forthcoming)"
+PROMO_HEAD = re.compile(r"^\s*[\[(]\s*" + PROMO_WORDS + r"\s*[\])]\s*[:|\-–]?\s*",
+                        re.IGNORECASE)
+PROMO_TAIL = re.compile(r"\s*[\[(]\s*" + PROMO_WORDS + r"\s*[\])]\s*$", re.IGNORECASE)
 
 # Everything the platforms use between two artists. The full-width forms come
 # from their own sanitising, since a file name cannot hold the plain ones.
@@ -162,20 +179,35 @@ def strip_artist_prefix(title: str, artist: str) -> str:
     return title
 
 
+def clean_title(title: str, artist: str) -> str:
+    """The title without promo labels and without a repeated artist name."""
+    cleaned = PROMO.sub("", title).strip()
+    for pattern in (PROMO_HEAD, PROMO_TAIL):
+        shorter = pattern.sub("", cleaned).strip()
+        if len(shorter) > 1:
+            cleaned = shorter
+    return strip_artist_prefix(cleaned, artist) or title
+
+
 def proposal(tags: dict[str, str], folder_artist: str = "") -> dict[str, str]:
     """The tidied values for one file.
 
     [folder_artist] is the one artist behind the whole folder, or empty when
-    the folder holds several – see [folder_artist_of].
+    the folder holds several – see [folder_artist_of]. Several artists make
+    every track a single of its own; one artist keeps the set as its album.
     """
     raw = tags.get("artist", "")
-    title = tags.get("title", "")
-    cleaned = strip_artist_prefix(PROMO.sub("", title).strip(), raw)
-    return {
-        "artist": artist_tag(raw),
-        "title": cleaned or title,
-        "albumartist": artist_label(folder_artist) if folder_artist else VARIOUS,
-    }
+    title = clean_title(tags.get("title", ""), raw)
+    wanted = {"artist": artist_tag(raw), "title": title}
+    if folder_artist:
+        wanted["albumartist"] = artist_label(folder_artist)
+        # A track downloaded on its own has no album at all.
+        if not tags.get("album", ""):
+            wanted["album"] = title
+    else:
+        wanted["albumartist"] = artist_label(raw) or VARIOUS
+        wanted["album"] = title
+    return wanted
 
 
 def _read(path: Path):
@@ -190,7 +222,7 @@ def _read(path: Path):
         return value or ""
 
     return audio, {key: one(key)
-                   for key in ("artist", "title", "albumartist", "genre")}
+                   for key in ("artist", "title", "album", "albumartist", "genre")}
 
 
 def folder_artist_of(folder: Path) -> str:
