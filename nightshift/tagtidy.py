@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 
 try:
@@ -69,6 +70,22 @@ PROMO_WORDS = r"(?:free\s*(?:dl|download)|premiere|exclusive|out\s*now|forthcomi
 PROMO_HEAD = re.compile(r"^\s*[\[(]\s*" + PROMO_WORDS + r"\s*[\])]\s*[:|\-–]?\s*",
                         re.IGNORECASE)
 PROMO_TAIL = re.compile(r"\s*[\[(]\s*" + PROMO_WORDS + r"\s*[\])]\s*$", re.IGNORECASE)
+
+# Wider forms seen on SoundCloud: the label inside a longer bracket
+# ("[THE UNTZ PREMIERE]", "[FAL068 | FREE DL]", "*FREE DOWNLOAD*") or bare at
+# either end ("… FREE DOWNLOAD", "- Out Now!", "✮ PREMIERE ✮ …", "Free DL | …").
+LABEL = (r"(?:free\s*(?:dl|download)|freedl|freebie|premiere"
+         r"|(?:patreon\s+)?exclusive|out\s*now|forthcoming)")
+PROMO_GROUP = re.compile(
+    r"\s*(?:\[[^\[\]]*?\b" + LABEL + r"\b[^\[\]]*\]"
+    r"|\([^()]*?\b" + LABEL + r"\b[^()]*\)"
+    r"|\*[^*]*?\b" + LABEL + r"\b[^*]*\*)",
+    re.IGNORECASE)
+PROMO_BARE_TAIL = re.compile(r"[\s\-–|:~]*\b" + LABEL + r"\b[!.]*\s*$", re.IGNORECASE)
+PROMO_BARE_HEAD = re.compile(
+    r"^\s*[✮★☆*]*\s*" + LABEL + r"\b\s*[✮★☆*!]*\s*[:|\-–~]+\s*"
+    r"|^\s*[✮★☆*]+\s*" + LABEL + r"\s*[✮★☆*]+\s*",
+    re.IGNORECASE)
 
 # Everything the platforms use between two artists. The full-width forms come
 # from their own sanitising, since a file name cannot hold the plain ones.
@@ -182,8 +199,15 @@ def strip_artist_prefix(title: str, artist: str) -> str:
 def clean_title(title: str, artist: str) -> str:
     """The title without promo labels and without a repeated artist name."""
     cleaned = PROMO.sub("", title).strip()
-    for pattern in (PROMO_HEAD, PROMO_TAIL):
-        shorter = pattern.sub("", cleaned).strip()
+    # Fancy letters ("𝐏𝐑𝐄𝐌𝐈𝐄𝐑𝐄") hide a label from every pattern; they are
+    # only folded when that uncovers one.
+    folded = unicodedata.normalize("NFKC", cleaned)
+    if folded != cleaned and re.search(LABEL, folded, re.IGNORECASE):
+        cleaned = folded
+    for pattern in (PROMO_HEAD, PROMO_TAIL, PROMO_GROUP, PROMO_BARE_TAIL, PROMO_BARE_HEAD):
+        if not pattern.search(cleaned):
+            continue
+        shorter = re.sub(r"\s{2,}", " ", pattern.sub("", cleaned)).strip(" -–|~")
         if len(shorter) > 1:
             cleaned = shorter
     return strip_artist_prefix(cleaned, artist) or title
@@ -201,8 +225,10 @@ def proposal(tags: dict[str, str], folder_artist: str = "") -> dict[str, str]:
     wanted = {"artist": artist_tag(raw), "title": title}
     if folder_artist:
         wanted["albumartist"] = artist_label(folder_artist)
-        # A track downloaded on its own has no album at all.
-        if not tags.get("album", ""):
+        # A track downloaded on its own has no album at all, or one that
+        # was its old title.
+        album = tags.get("album", "")
+        if not album or album == tags.get("title", ""):
             wanted["album"] = title
     else:
         wanted["albumartist"] = artist_label(raw) or VARIOUS
