@@ -28,6 +28,10 @@ Three corrections, all of them conservative:
   of their DJ controller, a list of thirty keywords, or "internet". What
   cannot be matched to the whitelist is dropped rather than carried into the
   library,
+* escapes written out as text are turned back into the letter they stand
+  for. SoundCloud keeps some names exactly as they were typed into its
+  publisher fields, "Y\\u00C5" for "YÅ", and yt-dlp hands them on unchanged –
+  a library then lists an artist called "Y\\u00C5",
 * several artists in one tag are separated the way ID3v2.3 wants it, with a
   slash. SoundCloud hands them over as "A， B" or "A • B", which every player
   reads as one long artist name; "A/B" is the form Navidrome and the Spotify
@@ -166,6 +170,22 @@ def tidy_genre(value: str) -> str:
     return ""
 
 
+# "\u00C5", "\U0001F525" written out as text.
+ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})")
+
+
+def unescape(value: str) -> str:
+    """The letters behind escapes written out as text; anything else as is."""
+    if "\\" not in value:
+        return value
+    decoded = ESCAPE.sub(lambda m: chr(int(m.group(1) or m.group(2), 16)), value)
+    try:
+        # Characters outside the basic plane come as two halves ("\ud83d\ude00").
+        return decoded.encode("utf-16", "surrogatepass").decode("utf-16")
+    except UnicodeError:
+        return value
+
+
 def artist_parts(value: str) -> list[str]:
     """The individual names inside one artist tag."""
     for separator in SEPARATORS:
@@ -220,8 +240,8 @@ def proposal(tags: dict[str, str], folder_artist: str = "") -> dict[str, str]:
     the folder holds several – see [folder_artist_of]. Several artists make
     every track a single of its own; one artist keeps the set as its album.
     """
-    raw = tags.get("artist", "")
-    title = clean_title(tags.get("title", ""), raw)
+    raw = unescape(tags.get("artist", ""))
+    title = clean_title(unescape(tags.get("title", "")), raw)
     wanted = {"artist": artist_tag(raw), "title": title}
     if folder_artist:
         wanted["albumartist"] = artist_label(folder_artist)
@@ -230,6 +250,8 @@ def proposal(tags: dict[str, str], folder_artist: str = "") -> dict[str, str]:
         album = tags.get("album", "")
         if not album or album == tags.get("title", ""):
             wanted["album"] = title
+        elif unescape(album) != album:
+            wanted["album"] = unescape(album)
     else:
         wanted["albumartist"] = artist_label(raw) or VARIOUS
         wanted["album"] = title
@@ -269,7 +291,7 @@ def folder_artist_of(folder: Path) -> str:
             _, tags = _read(path)
         except Exception:
             continue
-        name = artist_tag(tags.get("artist", ""))
+        name = artist_tag(unescape(tags.get("artist", "")))
         if name:
             artists.add(name)
         if len(artists) > 1:
