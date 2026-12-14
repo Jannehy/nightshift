@@ -316,6 +316,16 @@ What it does:
   as m3u8 files, imported by Navidrome with a real description, and given to
   the listener's Navidrome account. Title and description are in the language
   the page was in when the playlist was created
+- **Covers of their own** (since 2.3) – every playlist Discover makes gets a
+  cover Nightshift draws itself: two strong colours, the playlist's name and
+  a small Nightshift mark. A listener's playlists each take a different pair
+  of colours, and a playlist keeps its pair for good. The cover is drawn again
+  when the playlist is renamed in Navidrome. Upload a picture of your own in
+  Navidrome and Nightshift leaves it alone from then on. Playlists from before
+  2.3 get theirs with the next daily pass. Downloaded and synced playlists
+  keep Navidrome's collage of album covers
+
+  ![Covers Nightshift draws for its playlists](docs/screenshots/covers.jpg)
 - **Your rules** – a short text Claude follows for every selection, e.g.
   "no carnival or schlager songs, German songs only now and then"
 

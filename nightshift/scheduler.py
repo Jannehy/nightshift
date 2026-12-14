@@ -80,6 +80,10 @@ def _oneshot():
 def _discover_due():
     from . import discover
     discover.run_due()
+    try:
+        discover.cover_missing()
+    except Exception as e:
+        print(f"Playlist covers: pass failed \u2013 {e}")
 
 
 def reschedule():

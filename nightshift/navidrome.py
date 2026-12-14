@@ -230,6 +230,87 @@ def set_visibility(name: str, public: bool,
                   else f"Playlist '{name}' set to private in Navidrome")
 
 
+def set_cover(name: str, draw, path: str | None = None, ours: dict | None = None,
+              design: int | None = None, replace: bool = False) -> tuple[bool, str, dict | None]:
+    """Gives an imported playlist a picture of its own.
+
+    Waits for the import like set_comment. `draw` is called with the name the
+    playlist has in Navidrome and returns the JPEG - Navidrome keeps a
+    playlist's name across imports, so it can differ from the title the file
+    carries now, and the picture has to say what the list says.
+
+    A picture somebody uploaded is theirs and stays, unless `replace` says
+    its owner wants ours instead. `ours` is what this returned last time -
+    {"image", "hash", "name", "design"}: Navidrome's file name for the
+    picture, its hash of the picture, the name drawn on it and the drawing's
+    version. Only a playlist without a picture, or still carrying that one,
+    gets a new one, and that only when the name on it is no longer the
+    playlist's or the drawing has changed (`design`). The file name alone
+    would not do: Navidrome builds it from the playlist's id and name, so a
+    picture uploaded in place of ours is called the same.
+
+    The third value is the new `ours`, None when the playlist has a picture
+    of somebody's own or nothing could be done.
+    """
+    if not enabled():
+        return True, "skipped", None
+    try:
+        token = login()
+    except Exception as e:
+        return False, f"Navidrome login failed: {e}", None
+    pl = None
+    for _ in range(int(cfg.navidrome.import_retries)):
+        try:
+            pl = _locate(token, name, path)
+        except Exception:
+            pl = None
+        if pl:
+            break
+        time.sleep(int(cfg.navidrome.import_retry_delay))
+    if not pl:
+        return False, f"Playlist '{name}' not found in Navidrome", None
+    ours = ours or {}
+    have = pl.get("uploadedImage") or ""
+    before = pl.get("imageHash") or ""
+    shown = pl.get("name") or name
+    mine = bool(have) and have == ours.get("image") and \
+        (not ours.get("hash") or not before or before == ours.get("hash"))
+    if have and not mine and not replace:
+        return True, f"Playlist '{name}' has a picture of its own - kept", None
+    if mine and ours.get("name") == shown and ours.get("design") == design:
+        return True, f"Playlist '{name}': picture unchanged", \
+            {"image": have, "hash": ours.get("hash") or before or None, "name": shown, "design": design}
+    try:
+        image = draw(shown)
+    except Exception as e:
+        return False, f"Could not draw the picture of '{name}': {e}", None
+    boundary = "nightshift-" + secrets.token_hex(12)
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; "
+            f"filename=\"cover.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode() \
+        + image + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(
+        cfg.navidrome.url.rstrip("/") + f"/api/playlist/{pl['id']}/image", data=body, method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
+                 "x-nd-authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        # Navidrome measures the picture a moment after taking it.
+        now = {}
+        for _ in range(8):
+            now = get_playlist(token, pl["id"])
+            if now.get("imageWidth") and (now.get("imageHash") or "") != before:
+                break
+            time.sleep(1)
+    except Exception as e:
+        return False, f"Could not set the picture of '{name}': {e}", None
+    stored = now.get("uploadedImage") or ""
+    if not stored:
+        return False, f"Navidrome did not keep the picture of '{name}'", None
+    return True, f"Playlist '{name}': picture set", \
+        {"image": stored, "hash": now.get("imageHash") or None, "name": shown, "design": design}
+
+
 def rename_playlist(name: str, new_name: str,
                     path: str | None = None) -> tuple[bool, str]:
     """Renames an imported playlist so the change shows at once.

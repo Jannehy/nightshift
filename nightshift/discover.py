@@ -1136,7 +1136,72 @@ def _after_write(p: dict, title: str, path: str, comment: str = "") -> None:
         if owner and owner != first_admin:
             navidrome.apply_playlist_settings(title, owner, path)
         navidrome.set_comment(title, comment, path)
+        give_cover(p, title, path)
     threading.Thread(target=settle, daemon=True).start()
+
+
+# The palettes of covers.PALETTES in the order a listener's playlists take
+# them: neighbours in this list are far apart in colour.
+_COVER_ORDER = (8, 3, 5, 10, 1, 4, 0, 6, 2, 9, 7, 11)
+
+
+def give_cover(p: dict, title: str, path: str, replace: bool = False) -> bool:
+    """Draws the playlist's cover and hands it to Navidrome.
+
+    The colours are picked once - the first palette none of the listener's
+    other playlists has - and stay; the picture is drawn again only when the
+    playlist's name in Navidrome is no longer the one on it or the drawing
+    has changed (covers.DESIGN). A picture somebody uploaded in its place is
+    left alone (navidrome.set_cover) - `replace` puts ours there all the
+    same, for an owner who asks for it.
+    """
+    from . import covers, navidrome
+    if not navidrome.enabled():
+        return False
+    colours = p.get("cover_colours")
+    if colours is None:
+        taken = {x.get("cover_colours") for x in list_playlists(p["user"]) if x["id"] != p["id"]}
+        colours = next((c for c in _COVER_ORDER if c not in taken),
+                       _COVER_ORDER[len(taken) % len(_COVER_ORDER)])
+    ours = {"image": p.get("cover"), "hash": p.get("cover_hash"), "name": p.get("cover_title"),
+            "design": p.get("cover_design")}
+    try:
+        ok, _, info = navidrome.set_cover(title, lambda name: covers.jpeg(name, colours), path, ours,
+                                          design=covers.DESIGN, replace=replace)
+    except Exception as e:
+        print(f"Playlist cover for \u201c{title}\u201d failed - {e}")
+        return False
+    if ok:
+        # A picture of somebody's own in its place: remembered, so the daily
+        # pass does not ask again.
+        new = dict(cover=info["image"], cover_hash=info["hash"], cover_title=info["name"],
+                   cover_design=info["design"], cover_colours=colours,
+                   cover_own=False) if info else dict(cover=None, cover_own=True)
+        if any(p.get(k) != v for k, v in new.items()):
+            # Read again: the definition may have been saved meanwhile.
+            fresh = next((x for x in list_playlists() if x["id"] == p["id"]), None)
+            if fresh is not None:
+                fresh.update(new)
+                save_playlist(fresh)
+            p.update(new)
+    return ok
+
+
+def cover_missing() -> int:
+    """Playlists from before there were covers, and covers of an older
+    drawing - the playlists made once never come round again by themselves.
+    Called with the daily pass."""
+    from . import covers
+    n = 0
+    for p in list_playlists():
+        if p.get("cover_own") or not p.get("file") or not p.get("last_title"):
+            continue
+        if p.get("cover") and p.get("cover_design") == covers.DESIGN:
+            continue
+        path = str(Path(cfg.library.music_root) / p["file"])
+        if Path(path).is_file() and give_cover(p, p["last_title"], path):
+            n += 1
+    return n
 
 
 def scan() -> bool:

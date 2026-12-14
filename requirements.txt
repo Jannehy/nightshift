@@ -27,3 +27,7 @@ tzdata>=2024.1
 # Claude: genres for tracks last.fm does not know, and discovery.
 anthropic>=2.14
 pydantic>=2.0
+# Playlist covers (nightshift/covers.py). Both come with spotdl and beets
+# already; named here because Nightshift uses them itself.
+pillow>=10.0
+numpy>=1.26
