@@ -355,8 +355,9 @@ def run_spotify_download(job_id: str, url: str,
         # YouTube now and then refuses every track (15.11.2026, again in many
         # runs since), and the anonymous session gets the same best audio
         # formats anyway. What the cookies are for is age-restricted videos -
-        # those come back refused and get one more attempt signed in; spotDL
-        # skips everything that already arrived.
+        # those come back refused and are tried signed in next; after that
+        # the attempts take turns (see below). spotDL skips everything that
+        # already arrived.
         use_cookies = False
 
         for attempt in range(1, max_attempts + 1):
@@ -461,15 +462,26 @@ def run_spotify_download(job_id: str, url: str,
 
             proc.wait()
 
-            # Refused tracks get one more attempt with the cookies, if there
-            # are any - age-restricted videos need a signed-in session. spotDL
+            # Refused tracks are tried again while attempts are left. spotDL
             # exits 0 even when it refused everything (15.11.2026), so the
-            # refusals decide, not the exit code.
-            if (not use_cookies and attempt_refused and _cookie_file_in_use()
-                    and attempt < max_attempts):
-                use_cookies = True
-                note = (f"↻ {attempt_refused} track(s) refused without sign-in "
-                        f"– retrying those with cookies")
+            # refusals decide, not the exit code; it skips what has arrived.
+            #
+            # Two refusals look the same from here. An age-restricted video
+            # needs the signed-in session. And YouTube answers a random part
+            # of all downloads with HTTP 403 - measured on 18.12.2026: four of
+            # twelve without sign-in, any track, the newest yt-dlp no better,
+            # while signed in not one format was offered. So the attempts take
+            # turns, anonymous and signed in, instead of stopping after one
+            # signed-in retry: until 2.5.1 a single track that drew the 403
+            # first was given up after the second attempt, and three of one
+            # listener's requests ended as "0 tracks processed".
+            if attempt_refused and attempt < max_attempts:
+                refused_how = "signed in" if use_cookies else "without sign-in"
+                if _cookie_file_in_use():
+                    use_cookies = not use_cookies
+                retry_how = "with cookies" if use_cookies else "without sign-in"
+                note = (f"↻ {attempt_refused} track(s) refused {refused_how} "
+                        f"– retrying those {retry_how}")
                 emit(q, "log", line=note)
                 log.write(note)
                 continue
