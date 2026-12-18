@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Spotify-Format",
   "settings.field.spotify_bitrate": "Bitrate",
   "settings.field.spotify_threads": "Parallele Downloads",
+  "settings.field.signed_in_retry": "Abgewiesene Titel auch angemeldet versuchen",
+  "settings.hint.signed_in_retry": "Weist YouTube einen Titel ab, wird er erneut versucht – abwechselnd ohne und mit der Cookie-Datei. Ausschalten, wenn YouTube der angemeldeten Sitzung nichts ausliefert: Dann läuft jeder Versuch ohne Anmeldung. Altersbeschränkte Videos brauchen die Anmeldung.",
   "settings.field.schedule": "Zeitplan (Cron-Syntax)",
   "settings.field.schedule.hint": "z. B. 0 23 * * * = täglich 23:00",
   "settings.field.sync_timeout_seconds": "Timeout pro Playlist (Sekunden)",

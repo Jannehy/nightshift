@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Формат Spotify",
   "settings.field.spotify_bitrate": "Битрейт",
   "settings.field.spotify_threads": "Параллельные загрузки",
+  "settings.field.signed_in_retry": "Повторять отклонённые треки со входом",
+  "settings.hint.signed_in_retry": "Трек, который YouTube отклонил, загружается повторно — поочерёдно без файла cookie и с ним. Выключите, если сеансу со входом ничего не отдают: тогда каждая попытка идёт без входа. Для видео с возрастным ограничением вход нужен.",
   "settings.field.schedule": "Расписание (cron-синтаксис)",
   "settings.field.schedule.hint": "напр. 0 23 * * * = ежедневно в 23:00",
   "settings.field.sync_timeout_seconds": "Лимит на плейлист (секунды)",

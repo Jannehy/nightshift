@@ -232,8 +232,11 @@ def build_ytdlp_cmd(url: str, source: str, template: str,
 def run_ytdlp_download(job_id: str, url: str,
                        owner_id: str | None = None, sync: bool = False,
                        requested_by: str | None = None,
-                       sync_public: bool = True):
-    """Main entry: SoundCloud/YouTube download streaming live into the job."""
+                       sync_public: bool = True) -> dict:
+    """Main entry: SoundCloud/YouTube download streaming live into the job.
+
+    Returns how it ended, like run_spotify_download (see outcomes.py).
+    """
     q = jobs[job_id]
     log = LiveLog(download_log_path(requested_by))
     try:
@@ -318,7 +321,8 @@ def run_ytdlp_download(job_id: str, url: str,
             err = f"yt-dlp failed (exit {proc.returncode})"
             log.fail(err)
             emit(q, "error", message=err)
-            return
+            return {"state": "failed", "arrived": 0, "reason": "refused",
+                    "message": err}
         if proc.returncode != 0:
             warn = ("\u26a0 Some tracks skipped (e.g. DRM-protected) "
                     "- processing the rest")
@@ -376,10 +380,12 @@ def run_ytdlp_download(job_id: str, url: str,
         done_msg = f"Done! {n} {source} tracks processed."
         log.finish(done_msg)
         emit(q, "done", message=done_msg, progress=100, total_tracks=n)
+        return {"state": "done", "arrived": n}
 
     except Exception as e:
         log.fail(str(e))
         emit(q, "error", message=str(e))
+        return {"state": "failed", "reason": "error", "message": str(e)}
 
 
 def _beets_import(q, log: LiveLog, new_files: list[str]):

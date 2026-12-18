@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Format Spotify",
   "settings.field.spotify_bitrate": "Débit",
   "settings.field.spotify_threads": "Téléchargements parallèles",
+  "settings.field.signed_in_retry": "Réessayer connecté les morceaux refusés",
+  "settings.hint.signed_in_retry": "Un morceau refusé par YouTube est retenté, tour à tour sans et avec le fichier de cookies. Désactive cette option quand la session connectée ne reçoit rien : chaque tentative se fait alors sans connexion. Les vidéos soumises à une limite d’âge en ont besoin.",
   "settings.field.schedule": "Planification (syntaxe cron)",
   "settings.field.schedule.hint": "p. ex. 0 23 * * * = tous les jours à 23h00",
   "settings.field.sync_timeout_seconds": "Délai max par playlist (secondes)",

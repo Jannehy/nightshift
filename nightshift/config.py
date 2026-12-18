@@ -45,6 +45,10 @@ DEFAULTS: dict = {
         "spotify_threads": 8,
         "max_attempts": 5,
         "retry_wait_seconds": 3,
+        # Refused tracks are tried again with the cookie file, by turns with
+        # the anonymous session. Off: every attempt is anonymous - for the
+        # times YouTube serves a signed-in session nothing at all.
+        "signed_in_retry": True,
     },
     "nightly": {
         "schedule": "0 23 * * *",

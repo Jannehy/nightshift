@@ -17,7 +17,7 @@ from flask import (Flask, Response, jsonify, redirect, render_template,
                    request, session)
 
 from . import (__version__, aigenre, auth, beetsconf, cookies, discover, discover_text,
-               navidrome, nightly, notify, scheduler, syncreg)
+               navidrome, nightly, notify, outcomes, scheduler, syncreg)
 from .config import DEFAULTS, cfg
 from .downloader import run_ytdlp_download
 from .jobs import enqueue, jobs, new_job, queue_status, start_thread
@@ -212,9 +212,34 @@ def create_app() -> Flask:
         requested_by = auth.current_user()["username"]
         # "Öffentlich" im Owner-Dropdown (kein owner_id) → für alle sichtbar
         sync_public = owner_id is None
-        position = enqueue(job_id, target, url, owner_id, sync,
+
+        def tracked(job_id_inner, *args):
+            # Written down before and after, so the one who asked can learn
+            # later how it ended (GET /api/requests, outcomes.py).
+            outcomes.started(job_id_inner)
+            outcome = None
+            try:
+                outcome = target(job_id_inner, *args)
+            finally:
+                outcomes.finished(job_id_inner, outcome)
+
+        outcomes.queued(job_id, requested_by, url)
+        position = enqueue(job_id, tracked, url, owner_id, sync,
                            requested_by, sync_public, label=source)
         return jsonify({"job_id": job_id, "position": position})
+
+    @app.route("/api/requests")
+    @auth.login_required
+    def api_requests():
+        """What this user asked for in the last two weeks and how it ended.
+
+        state: queued, running, done or failed. A finished one carries
+        arrived, total, missing_count, missing (names, at most fifty) and
+        reason: not_found (no match on YouTube Music), refused (no audio
+        was served), interrupted (Nightshift restarted meanwhile) or error.
+        """
+        user = auth.current_user()["username"]
+        return jsonify({"requests": outcomes.of_user(user)})
 
     @app.route("/stream/<job_id>")
     @auth.login_required

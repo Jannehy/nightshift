@@ -27,7 +27,9 @@ from . import aigenre, cookies, lyrics, notify, tagtidy
 from .downloader import (AUDIO_EXTS, build_ytdlp_cmd,
                          drop_redundant_copies, write_m3u_for_dirs)
 from .spotify import (PROVIDER_FAILURE, YTDLP_ARGS,
-                      _ensure_playlist_directive, looks_unresolved)
+                      _ensure_playlist_directive, looks_unresolved,
+                      _download_cmd, read_errors, rescue_links,
+                      signed_in_retry)
 from .logs import LiveLog, nightly_log_path
 
 _lock = threading.Lock()
@@ -202,6 +204,8 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
         # Same as the interactive download: anonymous first, cookies only for
         # what that refused (age-restricted videos). See run_spotify_download.
         use_cookies = False
+        errors_path = Path(music_root) / "errors.txt"
+        errors_from = 0
 
         for attempt in range(1, int(cfg.nightly.max_attempts) + 1):
             _log_line(log, emit_fn,
@@ -216,9 +220,16 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
             if cfg.nightly.keep_removed_tracks:
                 cmd.append("--sync-without-deleting")
             cookie = cfg.downloads.youtube_cookie_file
-            have_cookie = bool(cookie and os.path.exists(cookie))
+            # Off in the settings: every attempt stays anonymous.
+            have_cookie = signed_in_retry()
             if use_cookies and have_cookie:
                 cmd += ["--cookie-file", cookie]
+            # spotDL appends to its error file; what this attempt adds starts
+            # here.
+            try:
+                errors_from = errors_path.stat().st_size
+            except OSError:
+                errors_from = 0
             try:
                 # Stream spotDL output live: on a timeout the captured
                 # output would be lost, leaving no clue what went wrong.
@@ -288,6 +299,8 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
 
         if success:
             synced += 1
+            _second_search(log, emit_fn, errors_path, errors_from, cmd,
+                           music_root)
             new = count_spotify() - before
             new_total += max(new, 0)
             _log_line(log, emit_fn, f"  ✓ {name}: {max(new, 0)} new tracks")
@@ -309,6 +322,44 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
 
     _log_line(log, emit_fn, f"  Total new tracks: {new_total}")
     return synced, failed, new_total
+
+
+def _second_search(log, emit_fn, errors_path: Path, errors_from: int,
+                   sync_cmd: list[str], music_root: str) -> None:
+    """Looks again for what spotDL found no match for in this playlist.
+
+    A synced playlist kept its gaps for good: the sync meets the same track
+    every night and gives the same answer. What the stricter search of
+    rescue.py finds is loaded here, and one more quiet sync pass - it skips
+    everything - writes the playlist file with it. A track that search does
+    not find either is left alone for a week.
+    """
+    try:
+        with open(errors_path, encoding="utf-8", errors="replace") as f:
+            f.seek(errors_from)
+            unmatched, _ = read_errors(f.read())
+    except OSError:
+        return
+    if not unmatched:
+        return
+    found = rescue_links(unmatched, skip_recent_misses=True)
+    if not found:
+        return
+    _log_line(log, emit_fn,
+              f"    ↻ {len(found)} track(s) without a match found by a "
+              f"second search - loading")
+    timeout = int(cfg.nightly.sync_timeout_seconds)
+    for cmd in (_download_cmd(" ".join(pair for pair, _, _ in found),
+                              None, False),
+                [c for c in sync_cmd if c != "--cookie-file"
+                 and c != cfg.downloads.youtube_cookie_file]):
+        try:
+            subprocess.run(cmd, cwd=music_root, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=timeout,
+                           start_new_session=True)
+        except (subprocess.SubprocessError, OSError):
+            _log_line(log, emit_fn, "    second search: loading did not finish")
+            return
 
 
 def _cookie_step(log, emit_fn) -> None:

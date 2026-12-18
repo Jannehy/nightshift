@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Formato Spotify",
   "settings.field.spotify_bitrate": "Bitrate",
   "settings.field.spotify_threads": "Descargas paralelas",
+  "settings.field.signed_in_retry": "Reintentar con sesión las pistas rechazadas",
+  "settings.hint.signed_in_retry": "Una pista que YouTube rechaza se vuelve a intentar, alternando sin y con el archivo de cookies. Desactívalo cuando a la sesión iniciada no se le sirva nada: entonces todos los intentos se hacen sin iniciar sesión. Los vídeos con restricción de edad lo necesitan activado.",
   "settings.field.schedule": "Programación (sintaxis cron)",
   "settings.field.schedule.hint": "p. ej. 0 23 * * * = a diario a las 23:00",
   "settings.field.sync_timeout_seconds": "Tiempo máximo por playlist (segundos)",

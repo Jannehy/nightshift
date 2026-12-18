@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Spotify format",
   "settings.field.spotify_bitrate": "Bitrate",
   "settings.field.spotify_threads": "Parallel downloads",
+  "settings.field.signed_in_retry": "Retry refused tracks signed in",
+  "settings.hint.signed_in_retry": "A track YouTube refuses is tried again, by turns without and with the cookie file. Turn this off when the signed-in session is served nothing: every attempt then runs without sign-in. Age-restricted videos need it on.",
   "settings.field.schedule": "Schedule (cron syntax)",
   "settings.field.schedule.hint": "e.g. 0 23 * * * = daily at 23:00",
   "settings.field.sync_timeout_seconds": "Timeout per playlist (seconds)",

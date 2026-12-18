@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Format Spotify",
   "settings.field.spotify_bitrate": "Bitrate",
   "settings.field.spotify_threads": "Równoległe pobierania",
+  "settings.field.signed_in_retry": "Ponawiaj odrzucone utwory po zalogowaniu",
+  "settings.hint.signed_in_retry": "Utwór odrzucony przez YouTube jest pobierany ponownie, na przemian bez pliku cookie i z nim. Wyłącz, gdy zalogowana sesja niczego nie otrzymuje: wtedy każda próba odbywa się bez logowania. Filmy z ograniczeniem wiekowym wymagają włączenia.",
   "settings.field.schedule": "Harmonogram (składnia cron)",
   "settings.field.schedule.hint": "np. 0 23 * * * = codziennie o 23:00",
   "settings.field.sync_timeout_seconds": "Limit czasu na playlistę (sekundy)",

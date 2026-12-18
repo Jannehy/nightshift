@@ -51,6 +51,13 @@ month. The picking is done by Claude; you bring the API key.
   is made. A rename or owner change on a sync playlist is stored in the sync
   entry as well, and deleting a file-based playlist moves its m3u8 into
   `.geloeschte-playlists/` so the next scan does not bring it back
+- **A second search for what spotDL cannot match** – Spotify credits people
+  YouTube Music leaves out (the channel that slowed a song down, a remixer),
+  and spotDL then drops the right result over its artists. Nightshift looks
+  again by title, length and one shared artist and loads what that finds;
+  the nightly sync does the same for the gaps in synced playlists
+- **Refused downloads are tried again** – up to `downloads.max_attempts`
+  times, by turns without and with the cookie file
 - **Cookie watch** – Nightshift checks whether the YouTube and SoundCloud
   cookies it was given are still signed in, warns on the start page and can
   send a push, so a dead cookie file does not cost you a night
@@ -178,6 +185,7 @@ Highlights:
 | `nightly.sync_timeout_seconds` | Hard cap per playlist so one hanging sync can't block the night (default 900) |
 | `sync.enabled` | Show or hide the sync-playlist option in the UI |
 | `downloads.youtube_cookie_file` | Netscape-format cookies for age-restricted YouTube content |
+| `downloads.signed_in_retry` | Retry refused tracks with the cookie file, by turns with the anonymous session (default on). Off: every attempt is anonymous – for the times YouTube serves a signed-in session nothing |
 | `navidrome.*` | Optional Navidrome connection for playlist visibility/ownership |
 | `navidrome.login` | People may sign in with their Navidrome name and password (off by default) |
 | `navidrome.login_create` | …and a Navidrome account without a Nightshift account gets one at its first sign-in (off by default) |
@@ -212,6 +220,26 @@ stores nothing.
 
 Both switches are off by default: the first makes a Navidrome password good
 for one more thing, the second gives every Navidrome account access.
+
+### How a request ended
+
+Whoever hands over a link and leaves – an app, a script – can ask later what
+came of it. `GET /api/requests` (signed in) lists the requests of the last two
+weeks made through `POST /download`, newest first:
+
+```json
+{"requests": [{"job_id": "…", "url": "https://open.spotify.com/track/…",
+               "state": "failed", "reason": "not_found", "arrived": 0,
+               "missing_count": 1, "missing": ["Artist - Title"],
+               "requested_at": 1797620000.0, "finished_at": 1797620040.0}]}
+```
+
+`state` is `queued`, `running`, `done` or `failed`. A single track that was
+neither loaded nor already in the library has failed; an album or playlist
+that came back short is `done` with a `missing_count`. `reason` says why:
+`not_found` (no match on YouTube Music, also not by the second search),
+`refused` (no audio was served), `interrupted` (Nightshift restarted
+meanwhile) or `error`.
 
 ### Cookies that sign out
 

@@ -77,6 +77,8 @@
   "settings.field.spotify_format": "Spotify フォーマット",
   "settings.field.spotify_bitrate": "ビットレート",
   "settings.field.spotify_threads": "並列ダウンロード数",
+  "settings.field.signed_in_retry": "拒否された曲をログイン状態で再試行",
+  "settings.hint.signed_in_retry": "YouTube に拒否された曲は、Cookie ファイルなしとありを交互に切り替えて再試行します。ログイン状態で何も配信されないときはオフにしてください。その場合、すべての試行がログインなしで行われます。年齢制限のある動画にはオンが必要です。",
   "settings.field.schedule": "スケジュール（cron 形式）",
   "settings.field.schedule.hint": "例：0 23 * * * = 毎日 23:00",
   "settings.field.sync_timeout_seconds": "プレイリストごとのタイムアウト（秒）",

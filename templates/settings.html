@@ -91,6 +91,8 @@
           ["spotify_format", "select", "settings.field.spotify_format", ["mp3", "m4a", "opus", "flac"]],
           ["spotify_bitrate", "text", "settings.field.spotify_bitrate"],
           ["spotify_threads", "number", "settings.field.spotify_threads"],
+          ["signed_in_retry", "check", "settings.field.signed_in_retry",
+           null, "settings.hint.signed_in_retry"],
         ]],
         ["nightly", "settings.section.nightly", [
           ["schedule", "text", "settings.field.schedule", null, "settings.field.schedule.hint"],
