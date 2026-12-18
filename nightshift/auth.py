@@ -164,23 +164,39 @@ def linked_to(navidrome_user: str) -> dict | None:
     return linked[0] if len(linked) == 1 else None
 
 
+def _can_create(navidrome_user: str) -> bool:
+    """Whether a first sign-in may make a Nightshift account for this
+    Navidrome account: the name is free, nobody is linked to it, and it is
+    not the service account Nightshift itself works with."""
+    name = (navidrome_user or "").strip().lower()
+    if not name or name == (cfg.navidrome.username or "").strip().lower():
+        return False
+    return not any(u["username"].lower() == name
+                   or (u.get("navidrome_user") or "").lower() == name
+                   for u in _load())
+
+
 # Wrong Navidrome passwords per account name: five within ten minutes, then
 # Navidrome is not asked again until the oldest has aged out. Nightshift is
 # often reachable from outside where Navidrome's own login is not.
 _MISSES: dict[str, list[float]] = {}
 _MISS_LIMIT = 5
 _MISS_WINDOW = 600
+_MISS_NAMES = 2000
 
 
 def verify_navidrome(username: str, password: str) -> dict | None:
-    """Sign-in with a Navidrome password, as the linked Nightshift account."""
+    """Sign-in with a Navidrome password, as the linked Nightshift account -
+    or, where the admin allows it, as a new one made for that account."""
     from . import navidrome
     if not navidrome.login_enabled():
         return None
+    username = (username or "").strip()
     user = linked_to(username)
-    if not user:
+    create = not user and navidrome.login_creates() and _can_create(username)
+    if not user and not create:
         return None
-    name = (username or "").lower()
+    name = username.lower()
     now = time.time()
     misses = [t for t in _MISSES.get(name, []) if now - t < _MISS_WINDOW]
     if len(misses) >= _MISS_LIMIT:
@@ -190,11 +206,27 @@ def verify_navidrome(username: str, password: str) -> dict | None:
     if right is False:
         misses.append(now)
     if misses:
+        # With accounts made on the fly any name gets here: keep the list small.
+        if name not in _MISSES and len(_MISSES) >= _MISS_NAMES:
+            for old in [k for k, v in _MISSES.items() if now - v[-1] >= _MISS_WINDOW]:
+                del _MISSES[old]
+            if len(_MISSES) >= _MISS_NAMES:
+                del _MISSES[min(_MISSES, key=lambda k: _MISSES[k][-1])]
         _MISSES[name] = misses
     else:
         _MISSES.pop(name, None)
     if not right:
         return None
+    if create:
+        # Nobody knows this password: the account signs in through Navidrome
+        # until an admin gives it one under Settings -> Users.
+        made, _ = create_user(navidrome.account_name(username, password),
+                              secrets.token_urlsafe(32), role="user")
+        user = linked_to(username) if made else None
+        if not user:
+            return None
+        print(f"[auth] Nightshift account made for Navidrome account {user['username']!r}",
+              flush=True)
     return {"username": user["username"], "role": user.get("role", "user")}
 
 

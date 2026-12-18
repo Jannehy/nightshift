@@ -60,30 +60,51 @@ def login_enabled() -> bool:
                 and cfg.path("navidrome.login", False))
 
 
-def check_password(username: str, password: str) -> bool | None:
-    """Asks Navidrome whether this is the account's password.
+def login_creates() -> bool:
+    """Whether a Navidrome account without a Nightshift account gets one."""
+    return login_enabled() and bool(cfg.path("navidrome.login_create", False))
 
-    Through the Subsonic API's ping, with a salted token as every client
-    sends it: /auth/login answers the third try within a minute with 429.
-    None when Navidrome cannot be asked.
-    """
-    if not username or not password:
-        return False
+
+def _subsonic(call: str, username: str, password: str,
+              more: dict | None = None) -> dict | None:
+    """A Subsonic call as that account, with a salted token as every client
+    sends it. None when Navidrome cannot be asked."""
     salt = secrets.token_hex(8)
     query = urllib.parse.urlencode({
         "u": username, "s": salt,
         "t": hashlib.md5((password + salt).encode()).hexdigest(),
-        "v": "1.16.1", "c": "nightshift", "f": "json"})
-    url = cfg.navidrome.url.rstrip("/") + "/rest/ping.view?" + query
+        "v": "1.16.1", "c": "nightshift", "f": "json", **(more or {})})
+    url = f"{cfg.navidrome.url.rstrip('/')}/rest/{call}.view?{query}"
     try:
         with urllib.request.urlopen(url, timeout=10) as r:
-            answer = json.loads(r.read().decode()).get("subsonic-response") or {}
+            return json.loads(r.read().decode()).get("subsonic-response") or {}
     except Exception:
+        return None
+
+
+def check_password(username: str, password: str) -> bool | None:
+    """Asks Navidrome whether this is the account's password.
+
+    Through the Subsonic API's ping: /auth/login answers the third try within
+    a minute with 429. None when Navidrome cannot be asked.
+    """
+    if not username or not password:
+        return False
+    answer = _subsonic("ping", username, password)
+    if answer is None:
         return None
     if answer.get("status") == "ok":
         return True
     # 40 = wrong username or password; anything else is Navidrome's trouble.
     return False if (answer.get("error") or {}).get("code") == 40 else None
+
+
+def account_name(username: str, password: str) -> str:
+    """The account's name as Navidrome spells it (people type "anna" for
+    "Anna"); the typed one where Navidrome does not say."""
+    answer = _subsonic("getUser", username, password, {"username": username}) or {}
+    name = ((answer.get("user") or {}).get("username") or "").strip()
+    return name if name.lower() == (username or "").strip().lower() else (username or "").strip()
 
 
 def list_users(token: str) -> list[dict]:

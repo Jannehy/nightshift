@@ -92,6 +92,8 @@
   "settings.field.nd_default_public": "Hacer públicas las nuevas playlists por defecto",
   "settings.field.nd_login": "Iniciar sesión con la contraseña de Navidrome",
   "settings.hint.nd_login": "Se puede iniciar sesión en Nightshift con el nombre y la contraseña de la cuenta de Navidrome. Se entra con la cuenta de Nightshift del mismo nombre o con la vinculada en Usuarios. Nightshift pregunta a Navidrome y no guarda nada.",
+  "settings.field.nd_login_create": "Crear las cuentas que falten en el primer inicio de sesión",
+  "settings.hint.nd_login_create": "Una cuenta de Navidrome sin cuenta de Nightshift recibe una con el mismo nombre, como usuario normal, la primera vez que inicia sesión. Sin esto, solo quien ya tiene cuenta de Nightshift puede entrar con su contraseña de Navidrome.",
   "settings.users.name": "Nombre de usuario",
   "settings.users.password": "Contraseña",
   "settings.users.role": "Rol",

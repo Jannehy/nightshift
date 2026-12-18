@@ -92,6 +92,8 @@
   "settings.field.nd_default_public": "Делать новые плейлисты публичными по умолчанию",
   "settings.field.nd_login": "Вход с паролем Navidrome",
   "settings.hint.nd_login": "В Nightshift можно входить с именем и паролем учётной записи Navidrome. Вход выполняется в учётную запись Nightshift с тем же именем или в связанную с ней в разделе «Пользователи». Nightshift спрашивает Navidrome и ничего не сохраняет.",
+  "settings.field.nd_login_create": "Создавать недостающие учётные записи при первом входе",
+  "settings.hint.nd_login_create": "Учётная запись Navidrome без учётной записи Nightshift получает при первом входе запись с тем же именем и правами обычного пользователя. Без этой опции войти с паролем Navidrome может только тот, у кого уже есть учётная запись Nightshift.",
   "settings.users.name": "Имя пользователя",
   "settings.users.password": "Пароль",
   "settings.users.role": "Роль",

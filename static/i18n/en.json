@@ -92,6 +92,8 @@
   "settings.field.nd_default_public": "Make new playlists public by default",
   "settings.field.nd_login": "Sign in with the Navidrome password",
   "settings.hint.nd_login": "People can sign in to Nightshift with the name and password of their Navidrome account. They get the Nightshift account of the same name, or the one linked to it under Users. Nightshift asks Navidrome and stores nothing.",
+  "settings.field.nd_login_create": "Create missing accounts at the first sign-in",
+  "settings.hint.nd_login_create": "A Navidrome account without a Nightshift account gets one of the same name, as a regular user, the first time it signs in. Without this, only people who already have a Nightshift account can sign in with their Navidrome password.",
   "settings.users.name": "Username",
   "settings.users.password": "Password",
   "settings.users.role": "Role",

@@ -92,6 +92,8 @@
   "settings.field.nd_default_public": "Neue Playlists standardmäßig öffentlich",
   "settings.field.nd_login": "Anmelden mit dem Navidrome-Passwort",
   "settings.hint.nd_login": "Man kann sich bei Nightshift mit Name und Passwort des Navidrome-Kontos anmelden. Angemeldet wird das Nightshift-Konto gleichen Namens oder das unter „Benutzer“ damit verknüpfte. Nightshift fragt bei Navidrome nach und speichert nichts.",
+  "settings.field.nd_login_create": "Fehlende Konten bei der ersten Anmeldung anlegen",
+  "settings.hint.nd_login_create": "Ein Navidrome-Konto ohne Nightshift-Konto bekommt bei der ersten Anmeldung eines mit gleichem Namen, als normaler Benutzer. Ohne diesen Schalter kann sich nur mit dem Navidrome-Passwort anmelden, wer schon ein Nightshift-Konto hat.",
   "settings.users.name": "Benutzername",
   "settings.users.password": "Passwort",
   "settings.users.role": "Rolle",

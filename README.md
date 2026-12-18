@@ -180,6 +180,7 @@ Highlights:
 | `downloads.youtube_cookie_file` | Netscape-format cookies for age-restricted YouTube content |
 | `navidrome.*` | Optional Navidrome connection for playlist visibility/ownership |
 | `navidrome.login` | People may sign in with their Navidrome name and password (off by default) |
+| `navidrome.login_create` | …and a Navidrome account without a Nightshift account gets one at its first sign-in (off by default) |
 | `beets.enabled` | Toggle beets tagging |
 | `notifications.ntfy_url` | ntfy topic for push messages, e.g. cookie warnings (empty = off) |
 | `ai.*` | Claude API key and model, for missing genres and Discover (off by default) |
@@ -197,13 +198,20 @@ stores nothing.
   to their Navidrome account under *Settings → Users*. A Navidrome account
   without a Nightshift account is refused – nobody gains access they did not
   have – and so is one that two Nightshift accounts are linked to.
+- With *Create missing accounts at the first sign-in* also on, such an account
+  is not refused: it gets a Nightshift account of the same name, as a regular
+  user, and nobody has to add people to Nightshift by hand any more. Every
+  Navidrome account can then use Nightshift. The new account has no password
+  of its own until an admin sets one; deleting someone in Navidrome leaves
+  their Nightshift account in the list, unable to sign in. The service
+  account Nightshift itself works with never gets one.
 - Roles stay Nightshift's own: being an admin in Navidrome changes nothing.
 - The Nightshift password keeps working.
 - After five wrong passwords for an account, Navidrome is not asked about it
   again for ten minutes.
 
-It is off by default, since it makes a Navidrome password good for one more
-thing.
+Both switches are off by default: the first makes a Navidrome password good
+for one more thing, the second gives every Navidrome account access.
 
 ### Cookies that sign out
 

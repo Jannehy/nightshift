@@ -92,6 +92,8 @@
   "settings.field.nd_default_public": "新しいプレイリストをデフォルトで公開",
   "settings.field.nd_login": "Navidrome のパスワードでログイン",
   "settings.hint.nd_login": "Navidrome アカウントの名前とパスワードで Nightshift にログインできます。同じ名前の Nightshift アカウント、または「ユーザー」で関連付けたアカウントとしてログインします。Nightshift は Navidrome に確認するだけで、何も保存しません。",
+  "settings.field.nd_login_create": "初回ログイン時にアカウントを自動作成",
+  "settings.hint.nd_login_create": "Nightshift アカウントのない Navidrome アカウントには、初回ログイン時に同じ名前の一般ユーザーアカウントが作成されます。オフの場合、Navidrome のパスワードでログインできるのは、すでに Nightshift アカウントを持つ人だけです。",
   "settings.users.name": "ユーザー名",
   "settings.users.password": "パスワード",
   "settings.users.role": "ロール",

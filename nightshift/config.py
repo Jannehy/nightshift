@@ -76,6 +76,10 @@ DEFAULTS: dict = {
         # (as the account linked to that Navidrome account). Off by default:
         # it widens what a Navidrome password is good for.
         "login": False,
+        # ...and a Navidrome account without a Nightshift account gets one
+        # (a regular user of the same name) at its first sign-in. Off by
+        # default: it gives every Navidrome account access to Nightshift.
+        "login_create": False,
         "import_retries": 20,
         "import_retry_delay": 3,
     },

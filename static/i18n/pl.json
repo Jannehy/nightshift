@@ -92,6 +92,8 @@
   "settings.field.nd_default_public": "Nowe playlisty domyślnie publiczne",
   "settings.field.nd_login": "Logowanie hasłem Navidrome",
   "settings.hint.nd_login": "Do Nightshift można logować się nazwą i hasłem konta Navidrome. Zalogowane zostaje konto Nightshift o tej samej nazwie albo powiązane z nim w sekcji Użytkownicy. Nightshift pyta Navidrome i niczego nie zapisuje.",
+  "settings.field.nd_login_create": "Twórz brakujące konta przy pierwszym logowaniu",
+  "settings.hint.nd_login_create": "Konto Navidrome bez konta Nightshift dostaje przy pierwszym logowaniu konto o tej samej nazwie, jako zwykły użytkownik. Bez tej opcji hasłem Navidrome zaloguje się tylko ktoś, kto ma już konto Nightshift.",
   "settings.users.name": "Nazwa użytkownika",
   "settings.users.password": "Hasło",
   "settings.users.role": "Rola",
