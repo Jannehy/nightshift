@@ -72,6 +72,10 @@ DEFAULTS: dict = {
         "username": "",
         "password": "",
         "default_public": True,
+        # People may sign in to Nightshift with their Navidrome password
+        # (as the account linked to that Navidrome account). Off by default:
+        # it widens what a Navidrome password is good for.
+        "login": False,
         "import_retries": 20,
         "import_retry_delay": 3,
     },

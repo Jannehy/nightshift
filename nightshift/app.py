@@ -120,12 +120,13 @@ def create_app() -> Flask:
     def login_page():
         if auth.current_user():
             return redirect("/")
-        return render_template("login.html")
+        return render_template("login.html", navidrome_login=navidrome.login_enabled())
 
     @app.route("/api/login", methods=["POST"])
     def api_login():
         data = request.json or {}
-        user = auth.verify(data.get("username"), data.get("password"))
+        user = (auth.verify(data.get("username"), data.get("password"))
+                or auth.verify_navidrome(data.get("username"), data.get("password")))
         if not user:
             return jsonify({"error": "Wrong username or password"}), 401
         session["user"] = user

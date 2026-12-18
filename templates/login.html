@@ -19,6 +19,7 @@
       </div>
       <button class="primary" id="login-btn" style="width:100%" data-i18n="login.submit">Anmelden</button>
       <p class="error-msg" id="login-error" style="display:none"></p>
+      {% if navidrome_login %}<p class="hint" data-i18n="login.navidrome"></p>{% endif %}
     </div>
   </div>
   <script>

@@ -54,6 +54,38 @@ def login() -> str:
     return _token[1]
 
 
+def login_enabled() -> bool:
+    """Whether people may sign in to Nightshift with their Navidrome password."""
+    return bool(cfg.navidrome.enabled and cfg.navidrome.url
+                and cfg.path("navidrome.login", False))
+
+
+def check_password(username: str, password: str) -> bool | None:
+    """Asks Navidrome whether this is the account's password.
+
+    Through the Subsonic API's ping, with a salted token as every client
+    sends it: /auth/login answers the third try within a minute with 429.
+    None when Navidrome cannot be asked.
+    """
+    if not username or not password:
+        return False
+    salt = secrets.token_hex(8)
+    query = urllib.parse.urlencode({
+        "u": username, "s": salt,
+        "t": hashlib.md5((password + salt).encode()).hexdigest(),
+        "v": "1.16.1", "c": "nightshift", "f": "json"})
+    url = cfg.navidrome.url.rstrip("/") + "/rest/ping.view?" + query
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            answer = json.loads(r.read().decode()).get("subsonic-response") or {}
+    except Exception:
+        return None
+    if answer.get("status") == "ok":
+        return True
+    # 40 = wrong username or password; anything else is Navidrome's trouble.
+    return False if (answer.get("error") or {}).get("code") == 40 else None
+
+
 def list_users(token: str) -> list[dict]:
     """All Navidrome users (excluding the service account) for the dropdown."""
     try:

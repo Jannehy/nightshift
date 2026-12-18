@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import time
 from functools import wraps
 from pathlib import Path
 
@@ -143,6 +144,58 @@ def verify(username: str, password: str) -> dict | None:
                 and check_password_hash(u["password_hash"], password or "")):
             return {"username": u["username"], "role": u.get("role", "user")}
     return None
+
+
+def linked_to(navidrome_user: str) -> dict | None:
+    """The Nightshift account that belongs to a Navidrome account.
+
+    The account of the same name, unless an admin linked that one to another
+    Navidrome account; otherwise the one account linked to it under
+    Settings -> Users. None when there is none, or more than one.
+    """
+    name = (navidrome_user or "").lower()
+    if not name:
+        return None
+    users = _load()
+    same = next((u for u in users if u["username"].lower() == name), None)
+    if same and (same.get("navidrome_user") or name).lower() == name:
+        return same
+    linked = [u for u in users if (u.get("navidrome_user") or "").lower() == name]
+    return linked[0] if len(linked) == 1 else None
+
+
+# Wrong Navidrome passwords per account name: five within ten minutes, then
+# Navidrome is not asked again until the oldest has aged out. Nightshift is
+# often reachable from outside where Navidrome's own login is not.
+_MISSES: dict[str, list[float]] = {}
+_MISS_LIMIT = 5
+_MISS_WINDOW = 600
+
+
+def verify_navidrome(username: str, password: str) -> dict | None:
+    """Sign-in with a Navidrome password, as the linked Nightshift account."""
+    from . import navidrome
+    if not navidrome.login_enabled():
+        return None
+    user = linked_to(username)
+    if not user:
+        return None
+    name = (username or "").lower()
+    now = time.time()
+    misses = [t for t in _MISSES.get(name, []) if now - t < _MISS_WINDOW]
+    if len(misses) >= _MISS_LIMIT:
+        _MISSES[name] = misses
+        return None
+    right = navidrome.check_password(username, password)
+    if right is False:
+        misses.append(now)
+    if misses:
+        _MISSES[name] = misses
+    else:
+        _MISSES.pop(name, None)
+    if not right:
+        return None
+    return {"username": user["username"], "role": user.get("role", "user")}
 
 
 # ------------------------------------------------------------------

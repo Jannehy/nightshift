@@ -55,6 +55,8 @@ month. The picking is done by Claude; you bring the API key.
   cookies it was given are still signed in, warns on the start page and can
   send a push, so a dead cookie file does not cost you a night
 - **Multi-user** – admin and regular accounts; only admins see settings
+- **Sign in with Navidrome** (optional) – people use their Navidrome name and
+  password instead of a second one for Nightshift
 - **Setup wizard** – first run walks you through admin account, library path
   and options; no config file editing required
 - **Native apps for iOS and Android** – same server, same API, no extra setup
@@ -177,10 +179,31 @@ Highlights:
 | `sync.enabled` | Show or hide the sync-playlist option in the UI |
 | `downloads.youtube_cookie_file` | Netscape-format cookies for age-restricted YouTube content |
 | `navidrome.*` | Optional Navidrome connection for playlist visibility/ownership |
+| `navidrome.login` | People may sign in with their Navidrome name and password (off by default) |
 | `beets.enabled` | Toggle beets tagging |
 | `notifications.ntfy_url` | ntfy topic for push messages, e.g. cookie warnings (empty = off) |
 | `ai.*` | Claude API key and model, for missing genres and Discover (off by default) |
 | `discover.*` | Navidrome database path, whether regular users may use Discover, their song limit |
+
+### Signing in with Navidrome
+
+With the Navidrome connection set up, *Settings → Navidrome → Sign in with the
+Navidrome password* lets people use their Navidrome name and password on
+Nightshift's login page and in the apps. Nightshift asks Navidrome whether the
+password is right (a Subsonic `ping`, as every music client sends it) and
+stores nothing.
+
+- They get the Nightshift account of the same name, or the one an admin linked
+  to their Navidrome account under *Settings → Users*. A Navidrome account
+  without a Nightshift account is refused – nobody gains access they did not
+  have – and so is one that two Nightshift accounts are linked to.
+- Roles stay Nightshift's own: being an admin in Navidrome changes nothing.
+- The Nightshift password keeps working.
+- After five wrong passwords for an account, Navidrome is not asked about it
+  again for ten minutes.
+
+It is off by default, since it makes a Navidrome password good for one more
+thing.
 
 ### Cookies that sign out
 
