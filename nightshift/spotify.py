@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -132,9 +133,10 @@ YTDLP_ARGS = [
 ]
 
 
-def _spotdl_base_cmd() -> list[str]:
-    cmd = ["spotdl"]
-    return cmd
+def spotdl_cmd() -> list[str]:
+    """How spotDL is started: with Nightshift's check of its choice in place
+    (see guests.py)."""
+    return [sys.executable, str(Path(__file__).with_name("spotdl_run.py"))]
 
 
 TRACK_LINK = "https://open.spotify.com/track/"
@@ -159,7 +161,7 @@ def _targets(url: str) -> list[str]:
 def _download_cmd(url: str, m3u_name: str | None = None,
                   use_cookies: bool = True,
                   errors_file: str | None = None) -> list[str]:
-    cmd = _spotdl_base_cmd() + ["download", *_targets(url)]
+    cmd = spotdl_cmd() + ["download", *_targets(url)]
     if (use_cookies and cfg.downloads.youtube_cookie_file
             and os.path.exists(cfg.downloads.youtube_cookie_file)):
         cmd += ["--cookie-file", cfg.downloads.youtube_cookie_file]
@@ -1040,7 +1042,7 @@ def _handle_playlist(q, log: LiveLog, url: str,
         os.makedirs(sync_dir, exist_ok=True)
         safe = re.sub(r"[^\w\- ()]", "_", unique).strip()
         spotdl_file = f"{sync_dir}/{safe}.spotdl"
-        cmd = (_spotdl_base_cmd() + ["sync", url, "--save-file", spotdl_file]
+        cmd = (spotdl_cmd() + ["sync", url, "--save-file", spotdl_file]
                + YTDLP_ARGS)
         if cfg.downloads.youtube_cookie_file and os.path.exists(cfg.downloads.youtube_cookie_file):
             cmd += ["--cookie-file", cfg.downloads.youtube_cookie_file]

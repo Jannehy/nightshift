@@ -29,7 +29,7 @@ from .downloader import (AUDIO_EXTS, build_ytdlp_cmd,
 from .spotify import (PROVIDER_FAILURE, YTDLP_ARGS,
                       _ensure_playlist_directive, looks_unresolved,
                       _download_cmd, read_errors, rescue_links,
-                      signed_in_retry)
+                      signed_in_retry, spotdl_cmd)
 from .logs import LiveLog, nightly_log_path
 
 _lock = threading.Lock()
@@ -210,13 +210,14 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
         for attempt in range(1, int(cfg.nightly.max_attempts) + 1):
             _log_line(log, emit_fn,
                       f"    Attempt {attempt}/{cfg.nightly.max_attempts}")
-            cmd = ["spotdl", "sync", str(sync_file),
-                   "--output", cfg.library.spotify_output_template,
-                   "--format", cfg.downloads.spotify_format,
-                   "--bitrate", cfg.downloads.spotify_bitrate,
-                   "--threads", str(cfg.downloads.spotify_threads),
-                   "--save-errors", "errors.txt",
-                   "--m3u", f"{name}.m3u8"] + YTDLP_ARGS
+            cmd = spotdl_cmd() + [
+                "sync", str(sync_file),
+                "--output", cfg.library.spotify_output_template,
+                "--format", cfg.downloads.spotify_format,
+                "--bitrate", cfg.downloads.spotify_bitrate,
+                "--threads", str(cfg.downloads.spotify_threads),
+                "--save-errors", "errors.txt",
+                "--m3u", f"{name}.m3u8"] + YTDLP_ARGS
             if cfg.nightly.keep_removed_tracks:
                 cmd.append("--sync-without-deleting")
             cookie = cfg.downloads.youtube_cookie_file

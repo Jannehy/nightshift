@@ -56,6 +56,10 @@ month. The picking is done by Claude; you bring the API key.
   and spotDL then drops the right result over its artists. Nightshift looks
   again by title, length and one shared artist and loads what that finds;
   the nightly sync does the same for the gaps in synced playlists
+- **The version with the guest** – many songs exist once by the main artist alone
+  and once with a guest, equally long, and spotDL tends to take the more played
+  one. Nightshift checks its choice against the guests Spotify names and takes
+  the matching release instead, or the solo one if that is what was asked for
 - **Refused downloads are tried again** – up to `downloads.max_attempts`
   times, by turns without and with the cookie file
 - **Cookie watch** – Nightshift checks whether the YouTube and SoundCloud

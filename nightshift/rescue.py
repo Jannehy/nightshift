@@ -75,8 +75,11 @@ def pick(title: str, artists: list[str], seconds: float,
 
     `results` are ytmusicapi's song results, best first; the order is
     YouTube Music's own and is kept, so its preferred upload wins among
-    equals.
+    equals. A result with the right guests goes before one without them.
     """
+    from .guests import fits
+
+    first = None
     for r in results:
         if not r.get("videoId") or not r.get("duration_seconds"):
             continue
@@ -87,8 +90,10 @@ def pick(title: str, artists: list[str], seconds: float,
         names = [a.get("name") or "" for a in (r.get("artists") or [])]
         if not shares_artist(artists, names):
             continue
-        return r
-    return None
+        if fits(title, artists, r.get("title") or "", names):
+            return r
+        first = first or r
+    return first
 
 
 def queries(title: str, artists: list[str]) -> list[str]:
