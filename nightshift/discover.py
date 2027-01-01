@@ -200,6 +200,22 @@ def nd_user_id(name: str) -> str | None:
     return r[0] if r else None
 
 
+def _day(stamp) -> str:
+    """The date of one of Navidrome's timestamps, as "2026-12-24".
+
+    Navidrome wrote them as text until 0.64; 0.65 turned the columns into
+    milliseconds since 1970, in every row of an existing database too.
+    """
+    if not stamp:
+        return ""
+    if isinstance(stamp, (int, float)):
+        try:
+            return dt.datetime.fromtimestamp(stamp / 1000).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            return ""
+    return str(stamp)[:10]
+
+
 def library(user: str) -> dict[str, dict]:
     """Every song with the user's play data and the family of its genre."""
     db = _db()
@@ -216,13 +232,13 @@ def library(user: str) -> dict[str, dict]:
             songs[mid] = dict(id=mid, path=path, title=title or "", artist=artist or "",
                               album=album or "", year=year or 0, genres=genres,
                               fam=family_of(genres), dur=int(dur or 0),
-                              added=(created or "")[:10], plays=0, last="", star=False,
+                              added=_day(created), plays=0, last="", star=False,
                               recent=0)
         for mid, pc, lp, st in db.execute(
                 "select item_id, play_count, play_date, starred from annotation "
                 "where user_id=? and item_type='media_file'", (uid,)):
             if mid in songs:
-                songs[mid].update(plays=pc or 0, last=(lp or "")[:10], star=bool(st))
+                songs[mid].update(plays=pc or 0, last=_day(lp), star=bool(st))
         since = int(time.time()) - 30 * 86400
         for mid, n in db.execute(
                 "select media_file_id, count(*) from scrobbles where user_id=? and "
