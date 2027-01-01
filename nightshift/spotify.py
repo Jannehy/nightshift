@@ -17,6 +17,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from os.path import basename, dirname, getmtime, splitext
 from pathlib import Path
 
@@ -370,6 +371,83 @@ class _Run:
 _NEW_LINE = re.compile(r"Downloaded|Skipping|Error|^https?://|^Found \d+|^Processing")
 
 
+# One track spotDL is through with. The title is all the line tells us apart
+# by; "Skipping ..." never carries a link.
+_TRACK_DONE = re.compile(
+    r'^(?:Downloaded "(?P<loaded>.+)":'
+    r'|Skipping (?P<skipped>.+) \((?:file already exists|skip file found)\))')
+_TRACK_LINE_ENDS = re.compile(
+    r'": https?://\S+$|\((?:duplicate|file already exists|skip file found)\)$')
+# What can follow a half line without being its other half.
+_STARTS_ANEW = re.compile(
+    r'Downloaded "|Skipping |Found \d+ |Processing |\S*Error\b|\S*Exception\b'
+    r'|\[\d|Traceback|\s{2}|[│╭╰❱]')
+
+# A later attempt walks past everything that is already there, for half an
+# hour on a long playlist. One line per so many tracks keeps the log alive:
+# fifteen minutes without one and the clients take the run for dead.
+RECHECK_STEP = 50
+
+
+def whole_track_lines(lines):
+    """spotDL's lines, with the ones about a track put back in one piece.
+
+    Its console wraps at eighty columns, so a long title arrives in halves
+    and would be another title each time it is wrapped elsewhere.
+    """
+    held = ""
+    for raw in lines:
+        line = raw.rstrip()
+        if held:
+            loaded = held.startswith("Downloaded")
+            if (line and not _STARTS_ANEW.match(line)
+                    and (loaded or not line.startswith("http"))):
+                held += " " + line
+                if _TRACK_LINE_ENDS.search(held):
+                    yield held
+                    held = ""
+                continue
+            yield held
+            held = ""
+        if line == "(duplicate)":
+            # The end of a line that was whole without it.
+            continue
+        if (line.startswith(('Downloaded "', "Skipping "))
+                and not _TRACK_LINE_ENDS.search(line)):
+            held = line
+            continue
+        yield line
+    if held:
+        yield held
+
+
+class Counted:
+    """Which tracks of a run were counted, so that no attempt counts twice.
+
+    Every attempt goes through the whole playlist again and reports each
+    track it skips. Every client counts those lines, so a playlist of 951
+    stood at "951 of 951" from the second attempt on, three hours before it
+    was through (01.01.2027). A title can be in a playlist twice; then it
+    counts twice, but only once per attempt and entry.
+    """
+
+    def __init__(self):
+        self._known: Counter = Counter()
+        self._attempt: Counter = Counter()
+
+    def next_attempt(self) -> None:
+        self._attempt = Counter()
+
+    def is_new(self, line: str) -> bool:
+        m = _TRACK_DONE.match(line)
+        name = (m.group("loaded") or m.group("skipped")) if m else line
+        self._attempt[name] += 1
+        if self._attempt[name] <= self._known[name]:
+            return False
+        self._known[name] = self._attempt[name]
+        return True
+
+
 def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
               total: int = 0) -> _Run:
     """Runs spotDL for `url` until it is through or the attempts are used up.
@@ -381,6 +459,7 @@ def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
     max_attempts = int(cfg.downloads.max_attempts)
     wait_between = int(cfg.downloads.retry_wait_seconds)
     run = _Run(total)
+    counted = Counted()
     # Anonymous first, cookies only for what that refused. Signed in,
     # YouTube now and then refuses every track (15.11.2026, again in many
     # runs since), and the anonymous session gets the same best audio
@@ -414,7 +493,8 @@ def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
             text=True, bufsize=1,
         )
 
-        attempt_done = 0
+        counted.next_attempt()
+        attempt_rechecked = 0
         attempt_downloaded = 0
         attempt_refused = 0
         # Only the attempt that ended the run counts. On 26.11.2026 the
@@ -427,8 +507,7 @@ def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
         awaiting_url = False
         no_match_tail = False
 
-        for line in proc.stdout:
-            line = line.rstrip()
+        for line in whole_track_lines(proc.stdout):
             if not line:
                 continue
 
@@ -458,12 +537,19 @@ def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
 
             if ("Downloaded" in line or "Skipping" in line
                     or ('"' in line and "found" in line.lower())):
-                attempt_done += 1
                 awaiting_url = False
                 if "Downloaded" in line:
                     attempt_downloaded += 1
                     downloaded_urls.update(re.findall(r"https?://\S+", line))
-                run.done = max(run.done, attempt_done)
+                if not counted.is_new(line):
+                    attempt_rechecked += 1
+                    if attempt_rechecked % RECHECK_STEP == 0:
+                        note = (f"… {attempt_rechecked} tracks that are "
+                                f"already there looked through")
+                        emit(q, "log", line=note)
+                        log.write(note)
+                    continue
+                run.done += 1
                 m = re.search(r'"([^"]+)"', line)
                 track = m.group(1) if m else "..."
                 progress = (int(5 + (run.done / run.total) * 80)
@@ -717,13 +803,18 @@ def run_spotify_download(job_id: str, url: str,
                 if arrived and pl_unique:
                     # spotDL lists in the playlist file only what it has a
                     # file for, and it wrote that file before these arrived.
-                    # One more pass skips everything and writes it again.
+                    # One more pass skips everything and writes it again. That
+                    # took 2.4 seconds a track on a list of 951, longer than
+                    # the nightly limit allows, and the track found after all
+                    # stayed out of the playlist (01.01.2027).
+                    limit = max(int(cfg.nightly.sync_timeout_seconds),
+                                total * 5)
                     try:
                         subprocess.run(
                             _download_cmd(url, pl_unique, False),
                             cwd=cfg.library.music_root,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            timeout=int(cfg.nightly.sync_timeout_seconds))
+                            timeout=limit)
                     except (subprocess.SubprocessError, OSError):
                         pass
 
