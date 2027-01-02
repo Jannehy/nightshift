@@ -165,7 +165,8 @@ installation, wrap the last two lines in a systemd service.
 > changes faster than the stable channel is released: with the stable version
 > current at the time of writing, every download failed with HTTP 403 or
 > "Requested format is not available". If downloads start failing that way
-> again, raise the pin:
+> again, raise the pin. The same goes when only the signed-in retry gets
+> nothing: the cookie file may be fine and the build too old.
 >
 > ```bash
 > pip index versions yt-dlp --pre | head -1
