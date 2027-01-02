@@ -28,7 +28,7 @@ from .downloader import (AUDIO_EXTS, build_ytdlp_cmd,
                          drop_redundant_copies, write_m3u_for_dirs)
 from .spotify import (PROVIDER_FAILURE, YTDLP_ARGS,
                       _ensure_playlist_directive, looks_unresolved,
-                      _download_cmd, read_errors, rescue_links,
+                      _download_cmd, read_errors, read_refused, rescue_links,
                       signed_in_retry, spotdl_cmd)
 from .logs import LiveLog, nightly_log_path
 
@@ -327,7 +327,7 @@ def _spotdl_sync_step(log, emit_fn) -> tuple[int, int, int]:
 
 def _second_search(log, emit_fn, errors_path: Path, errors_from: int,
                    sync_cmd: list[str], music_root: str) -> None:
-    """Looks again for what spotDL found no match for in this playlist.
+    """Looks again for what spotDL found no match or no audio for here.
 
     A synced playlist kept its gaps for good: the sync meets the same track
     every night and gives the same answer. What the stricter search of
@@ -338,17 +338,20 @@ def _second_search(log, emit_fn, errors_path: Path, errors_from: int,
     try:
         with open(errors_path, encoding="utf-8", errors="replace") as f:
             f.seek(errors_from)
-            unmatched, _ = read_errors(f.read())
+            said = f.read()
     except OSError:
         return
-    if not unmatched:
+    unmatched, _ = read_errors(said)
+    refused = {link: video for link, video in read_refused(said).items()
+               if link not in unmatched}
+    if not unmatched and not refused:
         return
-    found = rescue_links(unmatched, skip_recent_misses=True)
+    found = rescue_links(unmatched, skip_recent_misses=True, refused=refused)
     if not found:
         return
     _log_line(log, emit_fn,
-              f"    ↻ {len(found)} track(s) without a match found by a "
-              f"second search - loading")
+              f"    ↻ {len(found)} missing track(s) found by a second "
+              f"search - loading")
     timeout = int(cfg.nightly.sync_timeout_seconds)
     for cmd in (_download_cmd(" ".join(pair for pair, _, _ in found),
                               None, False),

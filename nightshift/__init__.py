@@ -1,3 +1,3 @@
 """Nightshift – your music library's night shift."""
 
-__version__ = "2.6.3"
+__version__ = "2.6.4"

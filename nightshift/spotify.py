@@ -210,6 +210,19 @@ def read_errors(text: str) -> tuple[dict[str, str], set[str]]:
     return unmatched, errored
 
 
+def read_refused(text: str) -> dict[str, str]:
+    """The tracks YouTube gave no audio for, as Spotify link -> the video
+    that was asked for."""
+    refused: dict[str, str] = {}
+    for line in text.splitlines():
+        m = _ERROR_LINE.match(line.strip())
+        if m and m.group(2) == "AudioProviderError":
+            video = re.search(r"https?://\S+", m.group(3))
+            if video:
+                refused[m.group(1)] = video.group(0)
+    return refused
+
+
 def signed_in_retry() -> bool:
     """Whether refused tracks may be tried again with the cookie file.
 
@@ -365,6 +378,8 @@ class _Run:
         # it found no match for, and the links of everything that errored.
         self.unmatched: dict[str, str] = {}
         self.errored: set[str] = set()
+        # The refused ones among them: Spotify link -> the video asked for.
+        self.refused_tracks: dict[str, str] = {}
 
 
 # A wrapped line's second half must not be taken for the start of a new one.
@@ -600,9 +615,11 @@ def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
         run.downloaded_urls |= downloaded_urls
         try:
             with open(errors_file, encoding="utf-8", errors="replace") as f:
-                run.unmatched, run.errored = read_errors(f.read())
+                said = f.read()
         except OSError:
-            run.unmatched, run.errored = {}, set()
+            said = ""
+        run.unmatched, run.errored = read_errors(said)
+        run.refused_tracks = read_refused(said)
         try:
             os.unlink(errors_file)
         except OSError:
@@ -644,29 +661,35 @@ def _attempts(q, log: LiveLog, url: str, m3u_name: str | None = None,
         emit(q, "log", line=fail_msg)
         log.write(fail_msg)
 
-    # Said once, at the end, and only when the retry did not save it.
-    if run.refused and not run.downloaded:
-        refused_msg = (f"✗ {run.refused} track(s) refused by the "
-                       f"server - no audio was served for them")
-        emit(q, "log", line=refused_msg)
-        log.write(refused_msg)
     return run
 
 
-# How many unmatched tracks one run looks up again. Each costs a request to
-# Spotify and one or two to YouTube Music; a playlist of rarities must not
-# turn into several hundred of them.
+def still_refused(run: _Run, second: _Run, arrived: set[str]) -> int:
+    """How many tracks YouTube gave no audio for, once the second search is
+    through. A track refused in both rounds is one track."""
+    unnamed = max(0, run.refused - len(run.refused_tracks))
+    return unnamed + len((set(run.refused_tracks)
+                          | set(second.refused_tracks)) - arrived)
+
+
+# How many tracks one run looks up again. Each costs a request to Spotify and
+# one or two to YouTube Music; a playlist of rarities must not turn into
+# several hundred of them.
 RESCUE_LIMIT = 40
 
 
 def rescue_links(unmatched: dict[str, str],
-                 skip_recent_misses: bool = False) -> list[tuple[str, str, str]]:
+                 skip_recent_misses: bool = False,
+                 refused: dict[str, str] | None = None,
+                 same_again: bool = False) -> list[tuple[str, str, str]]:
     """(pair link, Spotify link, name) for the tracks the second search finds.
 
     `unmatched` is Spotify link -> "Artist - Title" as spotDL's error file
-    names them. With `skip_recent_misses` a track this search already failed
-    on is left alone for a week - the nightly sync meets the same rarities
-    every night.
+    names them. `refused` is Spotify link -> the video YouTube gave no audio
+    for; another upload of the same track is looked for, and with
+    `same_again` the refused one is asked for once more where there is none.
+    With `skip_recent_misses` a track this search already failed on is left
+    alone for a week - the nightly sync meets the same rarities every night.
     """
     try:
         spotify = _spotify_client()
@@ -674,7 +697,9 @@ def rescue_links(unmatched: dict[str, str],
         return []
     search = rescue.youtube_music_search()
     found = []
-    for link, name in list(unmatched.items())[:RESCUE_LIMIT]:
+    wanted = ([(link, name, "") for link, name in unmatched.items()]
+              + [(link, "", video) for link, video in (refused or {}).items()])
+    for link, name, video in wanted[:RESCUE_LIMIT]:
         track_id = link.rsplit("/track/", 1)[-1].split("?")[0]
         if skip_recent_misses and rescue.missed_recently(track_id):
             continue
@@ -684,11 +709,16 @@ def rescue_links(unmatched: dict[str, str],
             # Spotify did not answer: not a miss, it is asked again next time.
             continue
         artists = [a.get("name") or "" for a in (track.get("artists") or [])]
+        title = track.get("name") or ""
         seconds = (track.get("duration_ms") or 0) / 1000
-        hit = rescue.find(track.get("name") or "", artists, seconds, search)
+        hit = rescue.find(title, artists, seconds, search,
+                          avoid=rescue.video_id(video))
+        if not hit and video and same_again:
+            hit = video
         if hit:
             rescue.forget_miss(track_id)
-            found.append((f"{hit}|{link}", link, name))
+            found.append((f"{hit}|{link}", link,
+                          name or f"{', '.join(artists)} - {title}"))
         elif skip_recent_misses:
             rescue.note_miss(track_id)
     return found
@@ -777,14 +807,28 @@ def run_spotify_download(job_id: str, url: str,
 
         # The second search: what spotDL found no match for is looked up
         # again by title, length and one shared artist (rescue.py), and what
-        # that finds is loaded like everything else, retries included.
-        if unmatched:
-            note = (f"↻ {len(unmatched)} track(s) without a match – "
-                    f"searching again by title and length")
-            emit(q, "log", line=note)
-            log.write(note)
+        # that finds is loaded like everything else, retries included. So is
+        # what YouTube refused to the last: spotDL keeps going back to the
+        # one video it chose, and that may be gone for good while the release
+        # itself is there. Without another upload the same one is asked for
+        # again - a third of all requests is turned away at random, and on a
+        # long list a few lose every draw. Not when nothing came through at
+        # all: then it is not about the track.
+        refused_tracks = run.refused_tracks
+        if unmatched or refused_tracks:
+            notes = []
+            if unmatched:
+                notes.append(f"↻ {len(unmatched)} track(s) without a match – "
+                             f"searching again by title and length")
+            if refused_tracks:
+                notes.append(f"↻ {len(refused_tracks)} track(s) without audio "
+                             f"– looking for another upload")
+            for note in notes:
+                emit(q, "log", line=note)
+                log.write(note)
             emit(q, "status", message="Searching again …", progress=85)
-            found = rescue_links(unmatched)
+            found = rescue_links(unmatched, refused=refused_tracks,
+                                 same_again=done > 0)
             if found:
                 for _pair, _link, name in found:
                     line = f"  found after all: {name}"
@@ -796,9 +840,12 @@ def run_spotify_download(job_id: str, url: str,
                 for link in arrived:
                     unmatched.pop(link, None)
                 done += len(arrived)
-                refused += second.refused
-                refused_urls = refused_urls + [u for u in second.refused_urls
-                                               if u not in refused_urls]
+                refused = still_refused(run, second, arrived)
+                # What was tried a second time is reported by how that ended.
+                settled = {refused_tracks.get(link) for _, link, _ in found}
+                refused_urls = [u for u in refused_urls if u not in settled]
+                refused_urls += [u for u in second.refused_urls
+                                 if u not in refused_urls]
                 downloaded_urls = downloaded_urls | second.downloaded_urls
                 if arrived and pl_unique:
                     # spotDL lists in the playlist file only what it has a
@@ -817,6 +864,14 @@ def run_spotify_download(job_id: str, url: str,
                             timeout=limit)
                     except (subprocess.SubprocessError, OSError):
                         pass
+
+        # Said once, and only now: until 2.6.4 it stood before the second
+        # search, and would have counted as an error what that brings in.
+        if refused:
+            line = (f"✗ {refused} track(s) refused by the server - "
+                    f"no audio was served for them")
+            emit(q, "log", line=line)
+            log.write(line)
 
         # What stayed without a match is said here, in one piece: these are
         # the lines the summary and every client count as "not found".
